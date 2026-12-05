@@ -14,13 +14,13 @@ export const LobbyQRModal: React.FC<LobbyQRModalProps> = ({ isOpen, onClose }) =
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [copied, setCopied] = useState(false);
 
-  const localLanUrl = 'http://192.168.1.114:3000';
+  const envBase = (import.meta as any).env?.VITE_PUBLIC_APP_URL as string | undefined;
   const currentUrl =
-    typeof window !== 'undefined' && window.location.origin.includes('localhost')
-      ? localLanUrl
+    envBase && envBase.startsWith('http')
+      ? envBase
       : typeof window !== 'undefined'
       ? window.location.href
-      : localLanUrl;
+      : 'http://localhost:3000';
 
   useEffect(() => {
     if (!isOpen || !canvasRef.current) return;

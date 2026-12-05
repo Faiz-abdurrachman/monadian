@@ -1,0 +1,104 @@
+name: Security & Quality Gates
+
+on:
+  push:
+    branches: [main, "fix/**", "feat/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  foundry-tests:
+    name: Foundry Unit, Security, Fuzz & Invariant Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Run Foundry Tests (unit + security + fuzz + invariant)
+        run: forge test -vv
+
+  e2e-anvil-smoke:
+    name: E2E Local Anvil Full-Match Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run E2E Anvil Deployment, Session Key & Pull-Over-Push Claim Test
+        run: bash scripts/e2e-local-anvil.sh
+
+  slither-audit:
+    name: Slither Static Analysis (High/Medium Gate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Slither
+        run: pip install --no-cache-dir slither-analyzer
+      - name: Run Slither High/Medium Security Gate
+        run: |
+          slither . \
+            --exclude-dependencies \
+            --exclude-informational \
+            --exclude-optimization \
+            --exclude-low \
+            --exclude incorrect-equality,reentrancy-no-eth \
+            --fail-medium
+
+  web-build:
+    name: Frontend Typecheck & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --config=.gitleaks.toml --redact
+
+  dependency-scan:
+    name: OSV-Scanner Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google/osv-scanner-action/osv-scanner-action@v2
+        with:
+          scan-args: |-
+            --lockfile=web/package-lock.json

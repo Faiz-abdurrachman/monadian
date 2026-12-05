@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 /**
  * @title MonadianPieces
@@ -85,7 +85,7 @@ library MonadianPieces {
     function getDeterministicPiece(
         bytes32 roundSeed,
         address player,
-        uint8 handCycle,
+        uint16 handCycle,
         uint8 slotIndex
     ) internal pure returns (uint8) {
         bytes32 hash = keccak256(

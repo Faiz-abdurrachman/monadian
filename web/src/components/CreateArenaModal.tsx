@@ -3,6 +3,7 @@ import { useLanguage } from '../locales/LanguageContext';
 
 export interface ArenaConfig {
   roomCode: string;
+  onChainRoundId?: string;
   roomName: string;
   hostName: string;
   poolType: 'buyIn' | 'sponsored';

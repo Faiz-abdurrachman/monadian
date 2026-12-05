@@ -32,15 +32,17 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
-  // Generate shareable URL with room and pool parameters
+  // Generate shareable URL containing ONLY canonical roundId (entryFee & status dibaca langsung dari kontrak)
   const getShareUrl = () => {
-    if (typeof window === 'undefined') return 'http://localhost:3000';
-    const baseUrl = window.location.origin.includes('localhost')
-      ? 'http://192.168.1.114:3000'
-      : window.location.origin;
-    return `${baseUrl}?room=${config.roomCode}&mode=${config.poolType}&pot=${
-      config.poolType === 'sponsored' ? config.sponsorPotMon : config.entryFeeMon
-    }&players=${config.maxPlayers || 16}`;
+    const envBase = (import.meta as any).env?.VITE_PUBLIC_APP_URL as string | undefined;
+    const baseUrl =
+      envBase && envBase.startsWith('http')
+        ? envBase.replace(/\/$/, '')
+        : typeof window !== 'undefined'
+        ? window.location.origin
+        : 'http://localhost:3000';
+    const canonicalId = config.onChainRoundId || config.roomCode;
+    return `${baseUrl}/?roundId=${encodeURIComponent(canonicalId)}`;
   };
 
   const shareUrl = getShareUrl();

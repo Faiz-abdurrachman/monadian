@@ -148,21 +148,36 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
     return () => cancelAnimationFrame(animId);
   }, [isOpen, isScanning, stream, onScanSuccess, onClose]);
 
-  // Handle Image File Upload Fallback
+  // Handle Image File Upload Fallback (dengan batas ukuran file & resolusi anti-OOM DoS)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+    const MAX_DIMENSION = 1600;
+
+    if (!file.type.startsWith('image/')) {
+      alert(language === 'id' ? 'Hanya file gambar yang diperbolehkan.' : 'Only image files are allowed.');
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      alert(language === 'id' ? 'Ukuran gambar maksimal 5 MB.' : 'Maximum image size is 5 MB.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
+        const scale = Math.min(1, MAX_DIMENSION / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.floor(img.width * scale));
+        const targetH = Math.max(1, Math.floor(img.height * scale));
         const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
+        canvas.width = targetW;
+        canvas.height = targetH;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(img, 0, 0);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
           const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const code = jsQR(imageData.data, imageData.width, imageData.height);
           if (code && code.data) {

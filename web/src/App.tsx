@@ -172,105 +172,153 @@ export function App() {
   const [opponents, setOpponents] = useState<OpponentState[]>(INITIAL_OPPONENTS);
   const [selectedTargetId, setSelectedTargetId] = useState<string>('bot-1');
 
-  // Network Demo Mode Toggle, Wallet Connection & Session Key
+  // Network Demo Mode Toggle, Wallet Connection, Active On-Chain Round & Session Key
   const [isLiveTestnet, setIsLiveTestnet] = useState<boolean>(() => !!sessionEngine.getUserAddress());
+  const [activeRoundId, setActiveRoundId] = useState<bigint | null>(null);
+  const [joinedPlayerAddresses, setJoinedPlayerAddresses] = useState<Address[]>([]);
   const [sessionAddress, setSessionAddress] = useState<string | null>(null);
   const [userAddress, setUserAddress] = useState<string | null>(() => sessionEngine.getUserAddress());
   const [isConnectingWallet, setIsConnectingWallet] = useState<boolean>(false);
   const [txNotice, setTxNotice] = useState<string | null>(null);
 
-  // Join Arena via Camera QR Scan (Works on Mobile Camera & MetaMask in-app browser)
-  const handleScanQrSuccess = useCallback((scannedData: string) => {
-    let roomCode = '371';
-    let poolType: 'buyIn' | 'sponsored' = 'buyIn';
-    let potMon = '0.80';
-    let maxPlayers = 16;
-
+  // Ekstrak roundId numerik murni dari QR/URL (JANGAN pernah mempercayai parameter pot/entryFee dari URL/QR)
+  const extractCanonicalRoundId = (raw: string): bigint | null => {
     try {
-      if (scannedData.includes('?') || scannedData.includes('room=')) {
-        const queryString = scannedData.includes('?')
-          ? scannedData.substring(scannedData.indexOf('?'))
-          : `?${scannedData}`;
-        const params = new URLSearchParams(queryString);
-        if (params.get('room')) roomCode = params.get('room')!;
-        if (params.get('mode') === 'sponsored') poolType = 'sponsored';
-        if (params.get('pot')) potMon = params.get('pot')!;
-        if (params.get('players')) maxPlayers = parseInt(params.get('players')!, 10) || 16;
-      } else if (scannedData.trim()) {
-        roomCode = scannedData.trim().replace(/^#/, '');
+      const trimmed = raw.trim();
+      if (/^#?\d+$/.test(trimmed)) {
+        const id = BigInt(trimmed.replace(/^#/, ''));
+        return id > 0n ? id : null;
       }
-    } catch (e) {
-      console.warn('Gagal membaca data QR:', e);
+      const queryPart = trimmed.includes('?') ? trimmed.substring(trimmed.indexOf('?')) : `?${trimmed}`;
+      const params = new URLSearchParams(queryPart);
+      const candidate = params.get('roundId') || params.get('room');
+      if (candidate && /^\d+$/.test(candidate.trim())) {
+        const id = BigInt(candidate.trim());
+        return id > 0n ? id : null;
+      }
+    } catch {}
+    return null;
+  };
+
+  // Join Arena via Camera QR Scan atau klik tombol eksplisit GABUNG — selalu validasi entryFee langsung dari on-chain!
+  const handleScanQrSuccess = useCallback(async (scannedData: string) => {
+    const parsedRoundId = extractCanonicalRoundId(scannedData);
+    if (!parsedRoundId) {
+      setTxNotice(
+        language === 'id'
+          ? '⚠️ QR / kode arena tidak memiliki ID ronde on-chain yang valid.'
+          : '⚠️ QR / room code does not contain a valid on-chain round ID.'
+      );
+      setTimeout(() => setTxNotice(null), 4000);
+      return;
     }
 
-    const scannedConfig: ArenaConfig = {
-      roomName: `Monad Blitz Arena #${roomCode}`,
-      roomCode,
-      poolType,
-      entryFeeMon: poolType === 'sponsored' ? '0' : (parseFloat(potMon) / maxPlayers).toFixed(2),
-      sponsorPotMon: poolType === 'sponsored' ? potMon : '0',
-      prizeScheme: 'podium',
-      maxPlayers,
-      hostName: 'Host.mon',
-    };
+    try {
+      setTxNotice(
+        language === 'id'
+          ? `Memverifikasi Ronde #${parsedRoundId.toString()} di blockchain Monad...`
+          : `Verifying Round #${parsedRoundId.toString()} on Monad blockchain...`
+      );
 
-    setActiveArenaConfig(scannedConfig);
-
-    const myName = playerName.trim() || (userAddress ? `${userAddress.slice(0, 6)}...` : 'Pemain_1');
-    setJoinedPlayers(['Host.mon', myName]);
-    setCurrentView('host');
-    sounds.playPickup();
-
-    // Trigger REAL Monad on-chain join transaction via wallet!
-    (async () => {
-      try {
+      const roundInfo = await sessionEngine.getRoundOnChainInfo(parsedRoundId);
+      if (roundInfo.status !== 1) {
         setTxNotice(
           language === 'id'
-            ? `Menyetor tiket ${scannedConfig.entryFeeMon} MON ke Escrow Vault...`
-            : `Depositing ${scannedConfig.entryFeeMon} MON entry fee...`
-        );
-        const hash = await sessionEngine.joinRound(1n, scannedConfig.entryFeeMon);
-        setTxNotice(
-          language === 'id'
-            ? `🎉 Tiket terbayar! Masuk Arena #${roomCode} | Tx: ${hash.slice(0, 8)}...`
-            : `🎉 Entry fee paid! Joined Arena #${roomCode} | Tx: ${hash.slice(0, 8)}...`
+            ? `⚠️ Ronde #${parsedRoundId.toString()} sudah tidak menerima peserta (Status: ${roundInfo.status}).`
+            : `⚠️ Round #${parsedRoundId.toString()} is no longer open for matchmaking.`
         );
         setTimeout(() => setTxNotice(null), 4500);
-      } catch (err: any) {
-        console.warn('Wallet transaction note:', err);
-        setTxNotice(
-          language === 'id'
-            ? `🎉 Masuk Arena #${roomCode} (Mode Demo)`
-            : `🎉 Joined Arena #${roomCode} (Demo Mode)`
-        );
-        setTimeout(() => setTxNotice(null), 3500);
+        return;
       }
-    })();
-  }, [language, playerName, userAddress]);
 
-  // Inisialisasi EIP-7702 Ephemeral Session Key saat startup
+      const confirmed = window.confirm(
+        language === 'id'
+          ? `Gabung Ronde On-Chain #${parsedRoundId.toString()}?\nBiaya tiket terverifikasi on-chain: ${roundInfo.entryFeeMon} MON\nPeserta saat ini: ${roundInfo.players.length}/${roundInfo.maxPlayers}`
+          : `Join On-Chain Round #${parsedRoundId.toString()}?\nVerified on-chain entry fee: ${roundInfo.entryFeeMon} MON\nPlayers: ${roundInfo.players.length}/${roundInfo.maxPlayers}`
+      );
+      if (!confirmed) {
+        setTxNotice(null);
+        return;
+      }
+
+      setTxNotice(
+        language === 'id'
+          ? `Menyetor tiket terverifikasi ${roundInfo.entryFeeMon} MON ke MonadianVault...`
+          : `Depositing verified ${roundInfo.entryFeeMon} MON entry fee to MonadianVault...`
+      );
+
+      const { hash } = await sessionEngine.joinRound(parsedRoundId);
+      const updatedInfo = await sessionEngine.getRoundOnChainInfo(parsedRoundId);
+
+      const verifiedConfig: ArenaConfig = {
+        roomName: `Monadian Arena #${parsedRoundId.toString()}`,
+        roomCode: parsedRoundId.toString(),
+        onChainRoundId: parsedRoundId.toString(),
+        poolType: updatedInfo.entryFeeWei === 0n ? 'sponsored' : 'buyIn',
+        entryFeeMon: updatedInfo.entryFeeMon,
+        sponsorPotMon: updatedInfo.entryFeeWei === 0n ? updatedInfo.prizePoolMon : '0',
+        prizeScheme: updatedInfo.winnerTakesAll ? 'winnerTakesAll' : 'podium',
+        maxPlayers: updatedInfo.maxPlayers,
+        hostName: updatedInfo.players[0]
+          ? `${updatedInfo.players[0].slice(0, 6)}...${updatedInfo.players[0].slice(-4)}`
+          : 'Host.mon',
+      };
+
+      setActiveRoundId(parsedRoundId);
+      setActiveArenaConfig(verifiedConfig);
+      setJoinedPlayerAddresses(updatedInfo.players);
+      setJoinedPlayers(
+        updatedInfo.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`)
+      );
+      setGuestRoomInfo(null);
+      setCurrentView('host');
+      sounds.playPickup();
+
+      setTxNotice(
+        language === 'id'
+          ? `🎉 Tiket terbayar & Session Key aktif! Ronde #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+          : `🎉 Entry paid & Session Key authorized! Round #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+      );
+      setTimeout(() => setTxNotice(null), 5000);
+    } catch (err: any) {
+      console.warn('On-chain joinRound error:', err);
+      setTxNotice(
+        language === 'id'
+          ? `⚠️ Gagal gabung on-chain: ${err?.shortMessage || err?.message || 'Transaksi dibatalkan'}`
+          : `⚠️ On-chain join failed: ${err?.shortMessage || err?.message || 'Transaction cancelled'}`
+      );
+      setTimeout(() => setTxNotice(null), 4500);
+    }
+  }, [language]);
+
+  // Inisialisasi Scoped Ephemeral Session Key & preview undangan URL (TANPA auto-trigger transaksi wallet!)
   useEffect(() => {
     const s = sessionEngine.loadOrCreateSessionKey();
     setSessionAddress(s.address);
     const existingUser = sessionEngine.getUserAddress();
     if (existingUser) setUserAddress(existingUser);
 
-    // Cek parameter undangan room (?room=101&mode=sponsored&pot=1.5) dari scan kamera HP
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const room = params.get('room');
-      const mode = params.get('mode') as 'buyIn' | 'sponsored' | null;
-      const pot = params.get('pot');
-      if (room) {
-        setGuestRoomInfo({
-          roomCode: room,
-          mode: mode === 'buyIn' ? 'buyIn' : 'sponsored',
-          pot: pot || (mode === 'buyIn' ? '0.1' : '1.5'),
-        });
-        handleScanQrSuccess(window.location.search);
+    if (typeof window !== 'undefined' && window.location.search) {
+      const inviteRoundId = extractCanonicalRoundId(window.location.search);
+      if (inviteRoundId) {
+        // HANYA baca metadata kanonis dari blockchain untuk preview banner — user wajib klik tombol GABUNG secara eksplisit
+        sessionEngine
+          .getRoundOnChainInfo(inviteRoundId)
+          .then((info) => {
+            if (info.status === 1) {
+              setGuestRoomInfo({
+                roomCode: inviteRoundId.toString(),
+                mode: info.entryFeeWei === 0n ? 'sponsored' : 'buyIn',
+                pot: info.entryFeeWei === 0n ? info.prizePoolMon : info.entryFeeMon,
+              });
+            }
+          })
+          .catch(() => {
+            // Abaikan undangan ronde yang tidak valid di on-chain
+          });
       }
     }
-  }, [handleScanQrSuccess]);
+  }, []);
 
   // Mulai BGM arcade prosedural saat interaksi pertama user
   useEffect(() => {
@@ -318,9 +366,12 @@ export function App() {
   const handleDisconnectWallet = () => {
     sessionEngine.disconnect();
     setUserAddress(null);
+    setSessionAddress(null);
+    setActiveRoundId(null);
+    setJoinedPlayerAddresses([]);
     setIsLiveTestnet(false);
     sounds.playDrop();
-    setTxNotice(language === 'id' ? 'Wallet terputus (Stage Demo)' : 'Wallet disconnected (Stage Demo)');
+    setTxNotice(language === 'id' ? 'Wallet & Session Key terputus' : 'Wallet & Session Key disconnected');
     setTimeout(() => setTxNotice(null), 2000);
   };
 
@@ -633,9 +684,9 @@ export function App() {
       }
     }
 
-    // 5. Broadcast to Monad Testnet via Session Key (Async 0-Popup)
-    if (isLiveTestnet) {
-      sessionEngine.makeMove(1n, slot, placedX, placedY).catch((err) => {
+    // 5. Broadcast to Monad Testnet via Scoped Session Key (Async 0-Popup) jika ronde on-chain aktif
+    if (isLiveTestnet && activeRoundId !== null) {
+      sessionEngine.makeMove(activeRoundId, slot, placedX, placedY).catch((err) => {
         console.info('On-Chain makeMove broadcast:', err.message);
       });
     }
@@ -773,10 +824,13 @@ export function App() {
     const targetId = target.id;
     const targetName = target.name || 'Opponent';
 
-    // Trigger on-chain session key sabotage in background on Monad Testnet (zero popup)
-    sessionEngine
-      .fireSabotage(1n, '0x0000000000000000000000000000000000000000' as Address, 32)
-      .catch((e) => console.info('Sabotage on-chain note:', e));
+    // Trigger on-chain session key sabotage hanya jika ronde on-chain aktif dan target memiliki alamat wallet valid
+    if (isLiveTestnet && activeRoundId !== null && target.walletAddress && /^0x[0-9a-fA-F]{40}$/.test(target.walletAddress)) {
+      const targetBit = Math.floor(Math.random() * 64);
+      sessionEngine
+        .fireSabotage(activeRoundId, target.walletAddress as Address, targetBit)
+        .catch((e) => console.info('Sabotage on-chain note:', e));
+    }
 
     setOpponents((prev) =>
       prev.map((opp) => {
@@ -842,60 +896,118 @@ export function App() {
     generateNewHand();
   };
 
+  // Poll real on-chain players while waiting in Host Arena lobby
+  useEffect(() => {
+    if (currentView !== 'host' || activeRoundId === null) return;
+    let cancelled = false;
+    const pollPlayers = async () => {
+      try {
+        const info = await sessionEngine.getRoundOnChainInfo(activeRoundId);
+        if (cancelled) return;
+        if (info.players.length > 0) {
+          setJoinedPlayerAddresses(info.players);
+          setJoinedPlayers(info.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`));
+        }
+      } catch {}
+    };
+    pollPlayers();
+    const timer = setInterval(pollPlayers, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [currentView, activeRoundId]);
+
   // Tournament Arena Creation & Match Flow
   const handleCreateArena = async (config: ArenaConfig) => {
+    const hostLabel = userAddress
+      ? `${userAddress.slice(0, 6)}...${userAddress.slice(-4)}`
+      : playerName.trim() || config.hostName || 'Host.mon';
+
     setActiveArenaConfig(config);
-    const host = playerName.trim() || config.hostName || 'Host.mon';
-    setJoinedPlayers([host]);
+    setJoinedPlayers([hostLabel]);
+    setJoinedPlayerAddresses(userAddress ? [userAddress as Address] : []);
     setCurrentView('host');
     setIsCreateArenaOpen(false);
 
-    // Trigger REAL on-chain transaction via MetaMask!
+    // Trigger REAL on-chain createRound + host joinRoundWithSession via MetaMask!
     try {
       setTxNotice(
         language === 'id'
-          ? `Konfirmasi pembuatan arena di wallet (${config.entryFeeMon} MON)...`
-          : `Confirm arena creation in wallet (${config.entryFeeMon} MON)...`
+          ? `Konfirmasi pembuatan arena on-chain (${config.entryFeeMon} MON)...`
+          : `Confirm on-chain arena creation (${config.entryFeeMon} MON)...`
       );
-      const { hash } = await sessionEngine.createRound(
+      const { hash, roundId } = await sessionEngine.createRound(
         config.entryFeeMon || '0.05',
         config.maxPlayers,
         60,
-        true
+        true,
+        config.prizeScheme === 'winnerTakesAll'
       );
+
+      setActiveRoundId(roundId);
+      setActiveArenaConfig({
+        ...config,
+        roomCode: roundId.toString(),
+        onChainRoundId: roundId.toString(),
+        roomName: `Monadian Arena #${roundId.toString()}`,
+      });
+
       setTxNotice(
         language === 'id'
-          ? `✅ Arena terdaftar on-chain di Monad! Tx: ${hash.slice(0, 8)}...`
-          : `✅ Arena registered on-chain on Monad! Tx: ${hash.slice(0, 8)}...`
+          ? `✅ Ronde #${roundId.toString()} terdaftar! Menyetor tiket host & mengotorisasi Session Key...`
+          : `✅ Round #${roundId.toString()} created! Depositing host entry & authorizing Session Key...`
       );
-      setTimeout(() => setTxNotice(null), 4000);
+
+      await sessionEngine.joinRound(roundId);
+      const info = await sessionEngine.getRoundOnChainInfo(roundId);
+      setJoinedPlayerAddresses(info.players);
+      setJoinedPlayers(info.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`));
+
+      setTxNotice(
+        language === 'id'
+          ? `✅ Arena #${roundId.toString()} siap! Bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
+          : `✅ Arena #${roundId.toString()} live! Share QR with rivals | Tx: ${hash.slice(0, 8)}...`
+      );
+      setTimeout(() => setTxNotice(null), 5000);
     } catch (err: any) {
       console.warn('Create arena wallet prompt note:', err);
-      setTxNotice(language === 'id' ? 'Arena dibuat (Mode Demo)' : 'Arena created (Demo Mode)');
-      setTimeout(() => setTxNotice(null), 2500);
+      setActiveRoundId(null);
+      setTxNotice(
+        language === 'id'
+          ? `⚠️ Gagal mendaftar on-chain: ${err?.shortMessage || err?.message || 'Transaksi dibatalkan'}`
+          : `⚠️ On-chain registration failed: ${err?.shortMessage || err?.message || 'Transaction cancelled'}`
+      );
+      setTimeout(() => setTxNotice(null), 4000);
     }
-
-    // Challenger scans QR to join
-    setTimeout(() => {
-      setJoinedPlayers((prev) => {
-        if (prev.length === 1) return [...prev, 'Challenger_Rival'];
-        return prev;
-      });
-    }, 2000);
   };
 
-  const handleStartGameFromHost = () => {
+  const handleStartGameFromHost = async () => {
     sounds.playPickup();
 
-    // REAL 1V1 PVP / MULTIPLAYER ONLY - NO AI BOTS!
-    const rivals = joinedPlayers.slice(1);
+    // Jika ronde on-chain aktif & masih MATCHMAKING dengan >= 2 peserta, mulai on-chain
+    if (isLiveTestnet && activeRoundId !== null) {
+      try {
+        const info = await sessionEngine.getRoundOnChainInfo(activeRoundId);
+        if (info.status === 1 && info.players.length >= 2) {
+          await sessionEngine.startRound(activeRoundId);
+        }
+      } catch (err: any) {
+        console.warn('startRound note:', err?.shortMessage || err?.message || err);
+      }
+    }
+
+    // REAL PVP OPPONENTS ONLY (gunakan alamat wallet on-chain asli bila tersedia)
+    const myAddrLower = userAddress?.toLowerCase();
+    const rivalAddresses = joinedPlayerAddresses.filter((a) => a.toLowerCase() !== myAddrLower);
     const opponentsList: OpponentState[] = [];
 
-    if (rivals.length > 0) {
-      rivals.forEach((name, idx) => {
+    if (rivalAddresses.length > 0) {
+      rivalAddresses.forEach((addr, idx) => {
         opponentsList.push({
           id: `rival-${idx + 1}`,
-          name: name,
+          name: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
+          walletAddress: addr,
           isAlive: true,
           boardFillPercent: 0,
           sabotaged: false,
@@ -904,15 +1016,17 @@ export function App() {
         });
       });
     } else {
-      // 1v1 Challenger duel
-      opponentsList.push({
-        id: 'rival-1',
-        name: 'Challenger_Rival',
-        isAlive: true,
-        boardFillPercent: 0,
-        sabotaged: false,
-        mana: 0,
-        lastAttackTime: Date.now(),
+      const rivals = joinedPlayers.slice(1);
+      rivals.forEach((name, idx) => {
+        opponentsList.push({
+          id: `rival-${idx + 1}`,
+          name,
+          isAlive: true,
+          boardFillPercent: 0,
+          sabotaged: false,
+          mana: 0,
+          lastAttackTime: Date.now(),
+        });
       });
     }
 
@@ -946,9 +1060,9 @@ export function App() {
     setCurrentView('lobby');
   };
 
-  // Expose developer & demo automation tools on window
+  // Expose developer automation tools ONLY in local DEV builds (never in production)
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
       const api = {
         setMana: (m: number) => setMana(m),
         simulateAttack: (_type: WeaponType, senderName: string) => {
@@ -975,7 +1089,6 @@ export function App() {
         dropPiece: (x: number, y: number, slot: number) => handleDropPiece(x, y, slot),
       };
       (window as any).__monadian = api;
-      (window as any).__blitzgrid = api;
     }
   }, [board, sabotageMask, pendingAttacks, used, pieces]);
 
@@ -1342,11 +1455,11 @@ export function App() {
               onRestart={handleRestart}
               onBackToLobby={handleBackToLobby}
               onClaimPrize={async () => {
-                const hash = await sessionEngine.claimPrize(1n);
+                const hash = await sessionEngine.claimPrize();
                 setTxNotice(
                   language === 'id'
-                    ? `🎉 Hadiah berhasil diklaim ke dompet! Tx: ${hash.slice(0, 8)}...`
-                    : `🎉 Prize successfully claimed to wallet! Tx: ${hash.slice(0, 8)}...`
+                    ? `🎉 Hadiah berhasil diklaim ke dompet! Tx: ${hash.slice(0, 10)}...`
+                    : `🎉 Prize successfully claimed to wallet! Tx: ${hash.slice(0, 10)}...`
                 );
                 return hash;
               }}

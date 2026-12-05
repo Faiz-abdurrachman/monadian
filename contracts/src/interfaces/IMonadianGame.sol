@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 import {PlayerState, RoundConfig} from "../Structs.sol";
 
 interface IMonadianGame {
-    event RoundCreated(uint256 indexed roundId, uint16 maxPlayers, uint256 entryFee);
+    event RoundCreated(uint256 indexed roundId, address indexed creator, uint16 maxPlayers, uint256 entryFee);
     event PlayerJoined(uint256 indexed roundId, address indexed player);
     event RoundStarted(uint256 indexed roundId, bytes32 seed, uint32 startTime);
+    event RoundCancelled(uint256 indexed roundId, address indexed cancelledBy);
+    event SessionKeyAuthorized(uint256 indexed roundId, address indexed player, address indexed sessionKey, uint64 expiry);
     event PiecePlaced(uint256 indexed roundId, address indexed player, uint64 newBoard, uint8 linesCleared);
     event ComboScored(uint256 indexed roundId, address indexed player, uint8 streak, uint32 manaEarned);
     event PlayerEliminated(uint256 indexed roundId, address indexed player, uint8 rank);
@@ -14,11 +16,15 @@ interface IMonadianGame {
 
     function createRound(RoundConfig calldata config) external returns (uint256 roundId);
     function joinRound(uint256 roundId) external payable;
+    function joinRoundWithSession(uint256 roundId, address sessionKey, uint64 sessionExpiry) external payable;
+    function authorizeSessionKey(uint256 roundId, address sessionKey, uint64 expiry) external;
     function startRound(uint256 roundId) external;
+    function cancelRound(uint256 roundId) external;
 
     function makeMove(uint256 roundId, uint8 pieceSlot, uint8 x, uint8 y) external;
     function fireSabotage(uint256 roundId, address target, uint8 targetBitPosition) external;
     function claimTimeout(uint256 roundId, address target) external;
+    function endRoundByTimer(uint256 roundId) external;
 
     function getPlayerState(uint256 roundId, address player) external view returns (PlayerState memory);
     function getHandPieces(uint256 roundId, address player) external view returns (uint8[3] memory pieces, bool[3] memory used);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {MonadianGame} from "../src/MonadianGame.sol";
@@ -35,6 +35,7 @@ contract MonadianGameTest is Test {
             maxPlayers: 2,
             durationSeconds: 60,
             weaponsEnabled: true,
+            winnerTakesAll: false,
             sponsorToken: address(0)
         });
 
@@ -75,7 +76,7 @@ contract MonadianGameTest is Test {
         assertEq(p1.score, 5); // 5 poin untuk penempatan tanpa line clear
 
         // Coba pasang balok kedua pada posisi yang bertabrakan -> MUST REVERT
-        ( , bool[3] memory used) = game.getHandPieces(roundId, player1);
+        (, bool[3] memory used) = game.getHandPieces(roundId, player1);
         assertTrue(used[0]); // slot 0 sudah dipakai
         assertFalse(used[1]);
 
@@ -90,7 +91,7 @@ contract MonadianGameTest is Test {
         assertTrue(roundId > 0);
     }
 
-    function test_AFK_TimeoutElimination_AndPayout() public {
+    function test_AFK_TimeoutElimination_AndPullPayout() public {
         uint256 roundId = _setupActiveTwoPlayerRound();
 
         // Percepat waktu 10 detik (melebihi AFK_TIMEOUT 8 detik)
@@ -111,33 +112,34 @@ contract MonadianGameTest is Test {
         assertEq(p1.finishRank, 1);
         assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.COMPLETED));
 
-        // Payout terdistribusi instan ke Player 1 (65% dari 0.2 ether = 0.13 ether)
-        // Saldo awal p1 = 10 - 0.1 (entry) = 9.9 ether + 0.13 ether = 10.03 ether
-        assertEq(player1.balance, 10.03 ether);
-        // Saldo p2 (runner up 20% dari 0.2 = 0.04 ether) -> 9.9 + 0.04 = 9.94 ether
-        assertEq(player2.balance, 9.94 ether);
+        // Mode Podium 2-pemain: slot ke-3 kosong diredistribusi ke Juara 1 (75% = 0.15 ether) & Runner-Up 20% = 0.04 ether (total 95% ke pemain!)
+        assertEq(vault.claimable(player1), 0.15 ether);
+        assertEq(vault.claimable(player2), 0.04 ether);
+
+        vm.prank(player1);
+        vault.claimPrize();
+        assertEq(player1.balance, 10.05 ether); // 9.9 + 0.15
+
+        vm.prank(player2);
+        vault.claimPrize();
+        assertEq(player2.balance, 9.94 ether); // 9.9 + 0.04
     }
 
-    function test_CombatSabotage_GlitchStone() public {
+    function test_CombatSabotage_GlitchStone_ViaGameOnly() public {
         uint256 roundId = _setupActiveTwoPlayerRound();
 
-        // Beri player 1 mana 50 untuk menembak senjata
-        // Kita bisa tes fireSabotage
-        // Pertama kita bypass / set mana via state
-        // Atau tes fireWeapon langsung via Combat
-        vm.prank(player1);
-        combat.fireWeapon(roundId, player2, AttackType.GLITCH_STONE, 7); // target bit 7
+        // Hanya MonadianGame yang boleh memicu fireWeapon
+        vm.prank(address(game));
+        combat.fireWeapon(roundId, player1, player2, AttackType.GLITCH_STONE, 7); // target bit 7
 
         assertEq(combat.getPendingInbox(roundId, player2), uint64(1) << 7);
 
         // Saat Player 2 melakukan makeMove, bit 7 harus otomatis masuk ke papannya!
         vm.prank(player2);
-        game.makeMove(roundId, 0, 0, 0); // Player 2 taruh balok di (0, 0)
+        game.makeMove(roundId, 0, 0, 0);
 
         PlayerState memory p2 = game.getPlayerState(roundId, player2);
-        // Papan player 2 harus memiliki bit 7 terisi!
         assertTrue((p2.board & (uint64(1) << 7)) != 0, "Sabotage stone not applied to board");
-        // Inbox player 2 harus bersih
         assertEq(combat.getPendingInbox(roundId, player2), 0);
     }
 }

@@ -19,6 +19,7 @@ export interface CombatAttack {
 export interface OpponentState {
   id: string;
   name: string;
+  walletAddress?: string;
   boardFillPercent: number;
   isAlive: boolean;
   sabotaged: boolean;

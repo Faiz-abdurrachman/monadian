@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {Test} from "forge-std/Test.sol";
+import {MonadianGame} from "../src/MonadianGame.sol";
+import {MonadianCombat} from "../src/MonadianCombat.sol";
+import {MonadianVault} from "../src/MonadianVault.sol";
+import {RoundConfig, RoundStatus, PlayerState, AttackType} from "../src/Structs.sol";
+
+/// @notice Kontrak penerima yang selalu menolak transfer MON untuk menguji anti-DoS Pull-Over-Push
+contract RevertingPlayer {
+    function join(MonadianGame game, uint256 roundId) external payable {
+        game.joinRound{value: msg.value}(roundId);
+    }
+
+    receive() external payable {
+        revert("Reject native MON");
+    }
+}
+
+/// @notice Kontrak penyerang reentrancy pada claimPrize()
+contract ReentrantClaimer {
+    MonadianVault public vault;
+    uint256 public attempts;
+
+    constructor(MonadianVault _vault) {
+        vault = _vault;
+    }
+
+    function join(MonadianGame game, uint256 roundId) external payable {
+        game.joinRound{value: msg.value}(roundId);
+    }
+
+    function attackClaim() external {
+        vault.claimPrize();
+    }
+
+    receive() external payable {
+        if (attempts < 2) {
+            attempts++;
+            try vault.claimPrize() {} catch {}
+        }
+    }
+}
+
+/// @notice Harness khusus test untuk mengatur state board & comboStreak tinggi
+contract MonadianGameHarness is MonadianGame {
+    constructor(address _combat, address _vault) MonadianGame(_combat, _vault) {}
+
+    function setBoardAndComboForTest(
+        uint256 roundId,
+        address player,
+        uint64 board,
+        uint8 comboStreak,
+        uint16 handCycle
+    ) external {
+        PlayerState storage st = playerStates[roundId][player];
+        st.board = board;
+        st.comboStreak = comboStreak;
+        st.handCycle = handCycle;
+    }
+}
+
+contract MonadianSecurityTest is Test {
+    MonadianGame public game;
+    MonadianCombat public combat;
+    MonadianVault public vault;
+
+    address public host = address(0xA11CE);
+    address public player1 = address(0x1111);
+    address public player2 = address(0x2222);
+    address public player3 = address(0x3333);
+    address public attacker = address(0xBAD);
+    address public sponsor = address(0x5904);
+    address public sessionKey1 = address(0x5E551041);
+
+    function setUp() public {
+        combat = new MonadianCombat();
+        vault = new MonadianVault();
+        game = new MonadianGame(address(combat), address(vault));
+        combat.setGameContract(address(game));
+        vault.setGameContract(address(game));
+
+        vm.deal(host, 50 ether);
+        vm.deal(player1, 50 ether);
+        vm.deal(player2, 50 ether);
+        vm.deal(player3, 50 ether);
+        vm.deal(attacker, 50 ether);
+        vm.deal(sponsor, 50 ether);
+    }
+
+    function _defaultConfig(uint16 maxPlayers, bool weapons, bool wta)
+        internal
+        pure
+        returns (RoundConfig memory)
+    {
+        return RoundConfig({
+            entryFee: 0.1 ether,
+            maxPlayers: maxPlayers,
+            durationSeconds: 60,
+            weaponsEnabled: weapons,
+            winnerTakesAll: wta,
+            sponsorToken: address(0)
+        });
+    }
+
+    /// @notice [C-SC-1] Attacker eksternal tidak bisa lagi memanggil MonadianCombat.fireWeapon langsung
+    function test_C_SC_1_RevertDirectFireWeapon() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        vm.prank(attacker);
+        vm.expectRevert("Only game contract");
+        combat.fireWeapon(roundId, attacker, player1, AttackType.GLITCH_STONE, 0);
+    }
+
+    /// @notice [C-SC-2] Front-runner tidak dapat membajak setGameContract() di Vault atau Combat
+    function test_C_SC_2_RevertFrontRunSetGameContract() public {
+        MonadianVault freshVault = new MonadianVault();
+        MonadianCombat freshCombat = new MonadianCombat();
+
+        vm.startPrank(attacker);
+        vm.expectRevert("Only deployer");
+        freshVault.setGameContract(attacker);
+
+        vm.expectRevert("Only deployer");
+        freshCombat.setGameContract(attacker);
+        vm.stopPrank();
+    }
+
+    /// @notice [C-SC-3] Kontrak Runner-Up yang menolak native MON tidak lagi mengunci prize pool
+    function test_C_SC_3_NoPushPaymentDoS_RevertingRunnerUp() public {
+        RevertingPlayer griefingRunnerUp = new RevertingPlayer();
+        vm.deal(address(griefingRunnerUp), 1 ether);
+
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, false));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        griefingRunnerUp.join{value: 0.1 ether}(game, roundId);
+
+        vm.warp(block.timestamp + 10);
+
+        // Eliminasi griefingRunnerUp tidak boleh revert meski kontraknya menolak MON!
+        vm.prank(player1);
+        game.claimTimeout(roundId, address(griefingRunnerUp));
+
+        assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.COMPLETED));
+        assertEq(vault.claimable(player1), 0.15 ether);
+        assertEq(vault.claimable(address(griefingRunnerUp)), 0.04 ether);
+
+        // Player 1 tetap bisa menarik hadiahnya tanpa terblokir oleh griefingRunnerUp
+        uint256 beforeBal = player1.balance;
+        vm.prank(player1);
+        vault.claimPrize();
+        assertEq(player1.balance - beforeBal, 0.15 ether);
+    }
+
+    /// @notice [C-SC-4] Cancel round & full refund untuk pemain dan sponsor + tolak deposit ke ronde settled/invalid
+    function test_C_SC_4_CancelRoundFullRefundAndDepositGuards() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(4, true, false));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        vm.prank(sponsor);
+        vault.depositSponsorBounty{value: 1 ether}(roundId);
+
+        // Deposit ke roundId yang tidak ada harus revert
+        vm.prank(sponsor);
+        vm.expectRevert("Round not open for bounty");
+        vault.depositSponsorBounty{value: 0.5 ether}(999);
+
+        // Deposit entry langsung ke Vault (bukan via Game) harus revert
+        vm.prank(attacker);
+        vm.expectRevert("Only game contract");
+        vault.depositEntry{value: 0.1 ether}(roundId);
+
+        // Host membatalkan ronde -> pemain dan sponsor mendapat refund 100%
+        vm.prank(host);
+        game.cancelRound(roundId);
+        assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.CANCELLED));
+
+        uint256 p1Before = player1.balance;
+        vm.prank(player1);
+        vault.claimPrize();
+        assertEq(player1.balance - p1Before, 0.1 ether);
+
+        uint256 sponsorBefore = sponsor.balance;
+        vm.prank(sponsor);
+        vault.claimSponsorRefund(roundId);
+        assertEq(sponsor.balance - sponsorBefore, 1 ether);
+
+        assertEq(address(vault).balance, 0);
+
+        // Deposit bounty ke ronde yang sudah dibatalkan harus revert
+        vm.prank(sponsor);
+        vm.expectRevert("Round already settled");
+        vault.depositSponsorBounty{value: 0.5 ether}(roundId);
+    }
+
+    /// @notice [C-SC-5] Winner-Takes-All 95% + pemisahan 3% burn / 2% treasury nyata di Vault
+    function test_C_SC_5_WinnerTakesAll_And_RealTreasuryAccounting() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        vm.warp(block.timestamp + 10);
+        vm.prank(player1);
+        game.claimTimeout(roundId, player2);
+
+        // 95% dari 0.2 ether = 0.19 ether untuk juara 1 (0 untuk runner-up pada WTA)
+        assertEq(vault.claimable(player1), 0.19 ether);
+        assertEq(vault.claimable(player2), 0);
+
+        // Fee 5% = 0.01 ether -> 0.006 ether burn, 0.004 ether communityTreasury nyata di Vault
+        assertEq(vault.totalBurned(), 0.006 ether);
+        assertEq(vault.communityTreasury(), 0.004 ether);
+
+        vm.prank(player1);
+        vault.claimPrize();
+
+        // Deployer dapat menarik treasury nyata dari Vault
+        address payable treasuryWallet = payable(address(0x7EA5));
+        vault.withdrawTreasury(treasuryWallet);
+        assertEq(treasuryWallet.balance, 0.004 ether);
+        assertEq(address(vault).balance, 0);
+    }
+
+    /// @notice [H-SC-1] Tidak ada overflow uint8 saat clear >= 2 baris pada comboStreak tinggi (sebelumnya Panic 0x11)
+    function test_H_SC_1_NoUint8ScoreOverflowOnHighCombo() public {
+        MonadianCombat c2 = new MonadianCombat();
+        MonadianVault v2 = new MonadianVault();
+        MonadianGameHarness hGame = new MonadianGameHarness(address(c2), address(v2));
+        c2.setGameContract(address(hGame));
+        v2.setGameContract(address(hGame));
+
+        vm.prank(host);
+        uint256 roundId = hGame.createRound(_defaultConfig(2, true, true));
+
+        vm.prank(player1);
+        hGame.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        hGame.joinRound{value: 0.1 ether}(roundId);
+
+        // Pasang papan dengan hampir penuh 1 baris & 1 kolom tepat menyisakan piece slot 0 di (0, 0)
+        // dan comboStreak = 25, handCycle = 300 (> 255)
+        (uint8[3] memory pieces, ) = hGame.getHandPieces(roundId, player1);
+        // Gunakan helper board yang kosong di posisi piece[0]@(0,0), namun mengisi penuh baris 0 dan kolom 0 sisanya
+        // Langkah 1: tempatkan piece[0] di papan kosong untuk mengetahui mask tepatnya
+        vm.prank(player1);
+        hGame.makeMove(roundId, 0, 0, 0);
+        uint64 mask0 = hGame.getPlayerState(roundId, player1).board;
+        assertTrue(mask0 != 0 && pieces[0] < 19);
+
+        // Reset ke ronde baru & pasang komplementer baris 0 + kolom 0 di luar mask0 + comboStreak 25 + handCycle 300
+        vm.prank(host);
+        uint256 roundId2 = hGame.createRound(_defaultConfig(2, true, true));
+        vm.prank(player1);
+        hGame.joinRound{value: 0.1 ether}(roundId2);
+        vm.prank(player2);
+        hGame.joinRound{value: 0.1 ether}(roundId2);
+
+        // Ambil mask piece[0] pada handCycle = 300 dengan mengubah handCycle terlebih dahulu
+        hGame.setBoardAndComboForTest(roundId2, player1, 0, 25, 300);
+        (uint8[3] memory pieces300, ) = hGame.getHandPieces(roundId2, player1);
+        assertTrue(pieces300[0] < 19);
+
+        // Isi semua bit baris 0 (0xFF) dan kolom 0 (0x0101010101010101) KECUALI area 3x3 kiri atas (maks ukuran balok)
+        // Lalu isi tepat sisa baris 0 & kolom 0 di luar piece mask menggunakan snapshot
+        uint256 snap = vm.snapshotState();
+        vm.prank(player1);
+        hGame.makeMove(roundId2, 0, 0, 0);
+        uint64 mask300 = hGame.getPlayerState(roundId2, player1).board;
+        vm.revertToState(snap);
+
+        // Baris 0 (0xFF) dan Kolom 0 (0x0101010101010101) di-clear simultan -> 2 lines * 10 * 25 = 500 (> 255!)
+        uint64 preBoard = (uint64(0xFF) | uint64(0x0101010101010101)) & ~mask300;
+        hGame.setBoardAndComboForTest(roundId2, player1, preBoard, 25, 300);
+
+        vm.prank(player1);
+        hGame.makeMove(roundId2, 0, 0, 0);
+
+        PlayerState memory st = hGame.getPlayerState(roundId2, player1);
+        assertEq(st.comboStreak, 25); // Terjaga pada MAX_COMBO_STREAK, tidak overflow
+        assertEq(st.handCycle, 300);  // uint16 mendukung > 255
+        assertTrue(st.score >= 500, "Expected >= 500 score without uint8 overflow");
+    }
+
+    /// @notice [H-SC-2] Penyerang Sybil tidak dapat memulai ronde lebih awal sebelum MATCHMAKING_TIMEOUT
+    function test_H_SC_2_RevertSybilEarlyStartRound() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(16, true, false));
+
+        vm.prank(sponsor);
+        vault.depositSponsorBounty{value: 5 ether}(roundId);
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        // Sybil player1 mencoba startRound sebelum timeout -> MUST REVERT
+        vm.prank(player1);
+        vm.expectRevert("Only creator before timeout");
+        game.startRound(roundId);
+
+        // Setelah MATCHMAKING_TIMEOUT, siapa pun bisa memulai agar dana tidak tersandera host AFK
+        vm.warp(block.timestamp + game.MATCHMAKING_TIMEOUT());
+        vm.prank(player1);
+        game.startRound(roundId);
+        assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.ACTIVE));
+    }
+
+    /// @notice [M-SC-1] Mode Zen (weaponsEnabled == false) memblokir fireSabotage & endRoundByTimer memenangkan skor tertinggi
+    function test_M_SC_1_ZenModeBlocksWeapons_And_EndRoundByTimer() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, false, true));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        vm.prank(player1);
+        vm.expectRevert("Weapons disabled in Zen mode");
+        game.fireSabotage(roundId, player2, 10);
+
+        // Player 1 melangkah (score 5), Player 2 tidak melangkah (score 0)
+        vm.prank(player1);
+        game.makeMove(roundId, 0, 0, 0);
+
+        // Waktu ronde habis -> endRoundByTimer menyelesaikan ronde dengan Player 1 sebagai juara
+        vm.warp(block.timestamp + 61);
+        game.endRoundByTimer(roundId);
+
+        assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.COMPLETED));
+        assertEq(game.champions(roundId), player1);
+        assertEq(vault.claimable(player1), 0.19 ether);
+    }
+
+    /// @notice [C-FE-3] Scoped Session Key dapat mengeksekusi makeMove atas nama pemain, tetapi TIDAK BISA claimPrize
+    function test_C_FE_3_ScopedSessionKey_CanMove_CannotClaimPrize() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        uint64 expiry = uint64(block.timestamp + 30 minutes);
+
+        vm.prank(player1);
+        game.joinRoundWithSession{value: 0.1 ether}(roundId, sessionKey1, expiry);
+
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        // Session key mengeksekusi makeMove atas nama player1!
+        vm.prank(sessionKey1);
+        game.makeMove(roundId, 0, 0, 0);
+
+        PlayerState memory p1 = game.getPlayerState(roundId, player1);
+        assertTrue(p1.board != 0);
+        assertEq(p1.score, 5);
+
+        // Akhiri ronde dengan kemenangan player1
+        vm.warp(block.timestamp + 10);
+        vm.prank(player1);
+        game.claimTimeout(roundId, player2);
+
+        // Session key TIDAK bisa mencuri hadiah dari Vault!
+        vm.prank(sessionKey1);
+        vm.expectRevert("Nothing to claim");
+        vault.claimPrize();
+
+        // Hanya pemilik asli (player1) yang bisa claimPrize
+        vm.prank(player1);
+        uint256 claimed = vault.claimPrize();
+        assertEq(claimed, 0.19 ether);
+    }
+
+    /// @notice Uji anti-reentrancy pada claimPrize()
+    function test_NoReentrancyOnClaimPrize() public {
+        ReentrantClaimer evil = new ReentrantClaimer(vault);
+        vm.deal(address(evil), 1 ether);
+
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        evil.join{value: 0.1 ether}(game, roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        vm.warp(block.timestamp + 10);
+        game.claimTimeout(roundId, player2);
+
+        uint256 balBefore = address(evil).balance;
+        evil.attackClaim();
+        assertEq(address(evil).balance - balBefore, 0.19 ether);
+        assertEq(vault.claimable(address(evil)), 0);
+    }
+
+    /// @notice Fuzz test: konservasi 100% wei untuk semua nilai pot acak pada Podium & Winner-Takes-All
+    function testFuzz_VaultPayoutConservation(uint96 rawEntryFee, bool winnerTakesAll, bool hasThird) public {
+        uint256 entryFee = bound(uint256(rawEntryFee), 1000, 100 ether);
+        uint16 maxP = hasThird ? 3 : 2;
+
+        vm.prank(host);
+        uint256 roundId = game.createRound(
+            RoundConfig({
+                entryFee: entryFee,
+                maxPlayers: maxP,
+                durationSeconds: 60,
+                weaponsEnabled: true,
+                winnerTakesAll: winnerTakesAll,
+                sponsorToken: address(0)
+            })
+        );
+
+        vm.deal(player1, entryFee);
+        vm.deal(player2, entryFee);
+        vm.deal(player3, entryFee);
+
+        vm.prank(player1);
+        game.joinRound{value: entryFee}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: entryFee}(roundId);
+        if (hasThird) {
+            vm.prank(player3);
+            game.joinRound{value: entryFee}(roundId);
+        }
+
+        vm.warp(block.timestamp + 10);
+        if (hasThird) {
+            game.claimTimeout(roundId, player3);
+        }
+        game.claimTimeout(roundId, player2);
+
+        uint256 totalPot = entryFee * maxP;
+        uint256 totalDistributed =
+            vault.claimable(player1) +
+            vault.claimable(player2) +
+            vault.claimable(player3) +
+            vault.totalBurned() +
+            vault.communityTreasury();
+
+        // Konservasi 100% tepat hingga 1 wei!
+        assertEq(totalDistributed, totalPot);
+        // Saldo Vault tepat sama dengan totalClaimable + communityTreasury
+        assertEq(address(vault).balance, vault.totalClaimable() + vault.communityTreasury());
+    }
+}

@@ -50,19 +50,26 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     setIsClaiming(true);
     setClaimError(null);
     try {
-      if (onClaimPrize) {
-        const tx = await onClaimPrize();
-        if (typeof tx === 'string') {
-          setClaimedTx(tx);
-        } else {
-          setClaimedTx('0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));
-        }
+      if (!onClaimPrize) {
+        throw new Error(
+          language === 'id'
+            ? 'Klaim hadiah hanya tersedia untuk ronde on-chain terverifikasi.'
+            : 'Prize claims are only available for verified on-chain rounds.'
+        );
+      }
+      const tx = await onClaimPrize();
+      if (typeof tx === 'string' && /^0x[0-9a-fA-F]{64}$/.test(tx)) {
+        setClaimedTx(tx);
       } else {
-        setClaimedTx('0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));
+        throw new Error(
+          language === 'id'
+            ? 'Transaksi klaim tidak mengembalikan hash on-chain yang valid.'
+            : 'Claim transaction did not return a valid on-chain hash.'
+        );
       }
     } catch (err: any) {
       console.warn('Gagal klaim hadiah:', err);
-      setClaimError(err.message || (language === 'id' ? 'Klaim dibatalkan oleh wallet' : 'Claim cancelled by wallet'));
+      setClaimError(err.message || (language === 'id' ? 'Klaim dibatalkan atau gagal' : 'Claim cancelled or failed'));
     } finally {
       setIsClaiming(false);
     }
