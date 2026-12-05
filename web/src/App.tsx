@@ -824,9 +824,9 @@ export function App() {
         // 5. Deteksi finalisasi ronde on-chain (COMPLETED = 3)
         if (snap.status === 3) {
           const iWon = snap.champion.toLowerCase() === myLower;
-          setRank(snap.selfState.finishRank || (iWon ? 1 : 2));
+          const finalRank = snap.selfState.finishRank || (iWon ? 1 : 2);
           await refreshOnChainBalances();
-          handleGameOver(iWon);
+          handleGameOver(iWon, finalRank);
         }
       } catch (err) {
         console.info('Live on-chain PvP poll note:', err);
@@ -959,8 +959,8 @@ export function App() {
     }
   }
 
-  // Handle piece placement EXCLUSIVELY via Drag and Drop (No accidental tap placements)
-  const handleDropPiece = (x: number, y: number, slot: number) => {
+  // Handle piece placement (Drag-and-Drop centered smart fit OR exact top-left tap-to-place)
+  const handleDropPiece = (x: number, y: number, slot: number, exactTopLeft = false) => {
     if (isGameOver || used[slot]) return;
 
     // 0. Konsumsi Inbox Serangan Masuk (Asynchronous Combat Inbox Pattern)
@@ -993,7 +993,16 @@ export function App() {
     }
 
     const pieceId = pieces[slot];
-    const placement = findBestPlacement(currentBoard, pieceId, x, y);
+    let placement: { x: number; y: number; mask: bigint } | null = null;
+    if (exactTopLeft) {
+      const exactMask = getMaskAt(pieceId, x, y);
+      if (exactMask !== null && (currentBoard & exactMask) === 0n) {
+        placement = { x, y, mask: exactMask };
+      }
+    }
+    if (!placement) {
+      placement = findBestPlacement(currentBoard, pieceId, x, y);
+    }
 
     if (!placement) {
       // Jika penempatan batal karena baru tertutup batu sabotase, simpan state batu
@@ -1126,13 +1135,13 @@ export function App() {
         .then(async () => {
           if (userAddress) {
             const addr = userAddress as Address;
-            const [onChainSt, pendingInbox] = await Promise.all([
+            const [onChainSt, inbox] = await Promise.all([
               sessionEngine.getPlayerStateTyped(activeRoundId, addr),
-              sessionEngine.getPendingInbox(activeRoundId, addr),
+              sessionEngine.getInboxStatus(activeRoundId, addr),
             ]);
             // Deteksi jika ada Glitch Stone lawan yang mendarat persis sebelum tx ini dan ikut dikonsumsi on-chain
             const midTxSabotageBits = onChainSt.board & ~expectedAfterMove;
-            const effectiveBoard = onChainSt.board | pendingInbox;
+            const effectiveBoard = onChainSt.board | inbox.stones;
             if (midTxSabotageBits !== 0n) {
               sounds.playSabotage();
               setIsShaking(true);
@@ -1148,7 +1157,11 @@ export function App() {
             }
             if (!sessionEngine.hasPendingSessionTx()) {
               setBoard(effectiveBoard);
-              setSabotageMask((prev) => (prev & effectiveBoard) | midTxSabotageBits | pendingInbox);
+              setSabotageMask((prev) => (prev & effectiveBoard) | midTxSabotageBits | inbox.stones);
+              lastInboxMaskRef.current = inbox.stones;
+              lastToxicCountRef.current = inbox.toxicCharges;
+              lastFrostActiveRef.current = inbox.frostActive;
+              setIsFrostLocked(inbox.frostActive);
               setScore(onChainSt.score);
               setMana(onChainSt.mana);
               setComboStreak(onChainSt.comboStreak);
@@ -1165,13 +1178,17 @@ export function App() {
           if (userAddress) {
             try {
               const addr = userAddress as Address;
-              const [onChainSt, pendingInbox] = await Promise.all([
+              const [onChainSt, inbox] = await Promise.all([
                 sessionEngine.getPlayerStateTyped(activeRoundId, addr),
-                sessionEngine.getPendingInbox(activeRoundId, addr),
+                sessionEngine.getInboxStatus(activeRoundId, addr),
               ]);
-              const effectiveBoard = onChainSt.board | pendingInbox;
+              const effectiveBoard = onChainSt.board | inbox.stones;
               setBoard(effectiveBoard);
-              setSabotageMask((prev) => (prev & effectiveBoard) | pendingInbox);
+              setSabotageMask((prev) => (prev & effectiveBoard) | inbox.stones);
+              lastInboxMaskRef.current = inbox.stones;
+              lastToxicCountRef.current = inbox.toxicCharges;
+              lastFrostActiveRef.current = inbox.frostActive;
+              setIsFrostLocked(inbox.frostActive);
               setScore(onChainSt.score);
               setMana(onChainSt.mana);
               setComboStreak(onChainSt.comboStreak);
@@ -1182,14 +1199,14 @@ export function App() {
     }
   };
 
-  // Tap-to-Place alternative to Drag & Drop
+  // Tap-to-Place alternative to Drag & Drop (exact top-left placement at clicked cell)
   const handleCellClick = (x: number, y: number) => {
     if (selectedSlot !== null && !used[selectedSlot] && !isGameOver) {
       const pieceId = pieces[selectedSlot];
       if (canPlaceSinglePiece(board, pieceId)) {
         const mask = getMaskAt(pieceId, x, y);
         if (mask !== null && (board & mask) === 0n) {
-          handleDropPiece(x, y, selectedSlot);
+          handleDropPiece(x, y, selectedSlot, true);
         }
       }
     }
@@ -1456,16 +1473,19 @@ export function App() {
   };
 
   // End Game Lifecycle
-  const handleGameOver = (won: boolean) => {
+  const handleGameOver = (won: boolean, overrideRank?: number) => {
     setIsGameOver(true);
     setIsWinner(won);
     const alive = opponents.filter((o) => o.isAlive).length;
-    setRank(won ? 1 : alive + 1);
+    setRank(overrideRank ?? (won ? 1 : alive + 1));
     won ? sounds.playVictory() : sounds.playDefeat();
   };
 
-  // Restart Game
-  const handleRestart = () => {
+  // Helper reset papan lokal murni (tanpa memicu sync ronde on-chain lama)
+  const resetLocalBoardState = (drawOfflineHand: boolean) => {
+    lastInboxMaskRef.current = 0n;
+    lastToxicCountRef.current = 0;
+    lastFrostActiveRef.current = false;
     setBoard(0n);
     setSabotageMask(0n);
     setCellColors(Array(64).fill(null));
@@ -1481,6 +1501,20 @@ export function App() {
     setIsGameOver(false);
     setIsWinner(false);
     setOpponents(INITIAL_OPPONENTS);
+    if (drawOfflineHand) {
+      setPieces([
+        Math.floor(Math.random() * PIECES.length),
+        Math.floor(Math.random() * PIECES.length),
+        Math.floor(Math.random() * PIECES.length),
+      ]);
+      setUsed([false, false, false]);
+      setSelectedSlot(0);
+    }
+  };
+
+  // Restart Game (offline Solo/Demo)
+  const handleRestart = () => {
+    resetLocalBoardState(false);
     generateNewHand();
   };
 
@@ -1674,15 +1708,19 @@ export function App() {
     setCurrentView('game');
   };
 
-  // Switch between Lobby and Arena
+  // Switch between Lobby and Solo Arena (selalu bersihkan activeRoundId & activeArenaConfig agar bebas state PvP lama)
   const handleEnterArena = () => {
     sounds.playPickup();
-    handleRestart();
+    setActiveRoundId(null);
+    setActiveArenaConfig(null);
+    resetLocalBoardState(true);
     setCurrentView('game');
   };
 
   const handleBackToLobby = () => {
-    handleRestart();
+    setActiveRoundId(null);
+    setActiveArenaConfig(null);
+    resetLocalBoardState(true);
     setCurrentView('lobby');
   };
 
@@ -1718,7 +1756,7 @@ export function App() {
     }
   }, [board, sabotageMask, pendingAttacks, used, pieces]);
 
-  // Escrow Pot & Prize calculation based on active arena or default mode
+  // Escrow Pot & Prize calculation based on active arena or real on-chain Vault claimableMon
   const currentMaxPlayers = activeArenaConfig?.maxPlayers || 16;
   const displayPot = activeArenaConfig
     ? activeArenaConfig.poolType === 'sponsored'
@@ -1726,9 +1764,27 @@ export function App() {
       : currentMaxPlayers * Number(activeArenaConfig.entryFeeMon)
     : 1.60;
 
-  const firstPlaceCut =
-    activeArenaConfig?.prizeScheme === 'winnerTakesAll' || currentMaxPlayers === 2 ? 0.95 : 0.65;
-  const calculatedPrize = isWinner ? Number((displayPot * firstPlaceCut).toFixed(2)) : 0;
+  const isPodiumScheme =
+    activeArenaConfig?.prizeScheme === 'podium' && currentMaxPlayers >= 3;
+  const rankShare =
+    rank === 1
+      ? isPodiumScheme
+        ? 0.65
+        : 0.95
+      : isPodiumScheme && rank === 2
+      ? 0.20
+      : isPodiumScheme && rank === 3
+      ? 0.10
+      : 0;
+  const estimatedPrize =
+    isWinner || (isPodiumScheme && rank <= 3)
+      ? Number((displayPot * rankShare).toFixed(4))
+      : 0;
+  const onChainClaimableVal = Number(claimableMon || '0');
+  const calculatedPrize =
+    activeRoundId !== null && onChainClaimableVal > 0
+      ? Number(onChainClaimableVal.toFixed(4))
+      : estimatedPrize;
 
   const draggedPiece = draggedSlot !== null ? PIECES[pieces[draggedSlot]] : null;
   const draggedThemeIdx = draggedSlot !== null ? getPieceThemeIndex(pieces[draggedSlot], draggedSlot) : 0;
@@ -2171,7 +2227,11 @@ export function App() {
             onResume={() => setIsPaused(false)}
             onRestart={() => {
               setIsPaused(false);
-              handleRestart();
+              if (activeRoundId !== null) {
+                handleBackToLobby();
+              } else {
+                handleRestart();
+              }
             }}
             onBackToLobby={() => {
               setIsPaused(false);
@@ -2191,7 +2251,7 @@ export function App() {
               sabotageCount={sabotageSentCount}
               playerName={playerName}
               maxPlayers={currentMaxPlayers}
-              onRestart={handleRestart}
+              onRestart={activeRoundId !== null ? handleBackToLobby : handleRestart}
               onBackToLobby={handleBackToLobby}
               onClaimPrize={async () => {
                 const hash = await sessionEngine.claimPrize();
