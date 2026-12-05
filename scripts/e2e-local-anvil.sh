@@ -29,6 +29,7 @@ DEPLOYER_ADDR="0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 P1_ADDR="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 P2_ADDR="0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
 SESSION_ADDR="0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+SESSION_P2_ADDR="0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
 ATTACKER_ADDR="0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
 
 echo "[1/7] Starting ephemeral local Anvil on ${RPC_URL}..."
@@ -85,10 +86,10 @@ assert_eq "Game.COMBAT_MODULE()" "$(cast call "$GAME" "COMBAT_MODULE()(address)"
 assert_eq "Game.VAULT_MODULE()" "$(cast call "$GAME" "VAULT_MODULE()(address)" --rpc-url "$RPC_URL")" "$VAULT"
 assert_eq "Vault.DEPLOYER()" "$(cast call "$VAULT" "DEPLOYER()(address)" --rpc-url "$RPC_URL")" "$DEPLOYER_ADDR"
 
-echo "[4/7] Creating Winner-Takes-All 1v1 round (0.1 MON) & joining with scoped Session Key..."
+echo "[4/7] Creating Winner-Takes-All 1v1 round (0.1 MON) & joining BOTH players with Scoped Session Keys..."
 cast send "$GAME" \
   "createRound((uint256,uint16,uint16,bool,bool,address))" \
-  "(100000000000000000,2,60,true,true,0x0000000000000000000000000000000000000000)" \
+  "(100000000000000000,2,120,true,true,0x0000000000000000000000000000000000000000)" \
   --from "$P1_ADDR" --unlocked --rpc-url "$RPC_URL" >/dev/null
 
 NOW_TS="$(cast block latest --field timestamp --rpc-url "$RPC_URL")"
@@ -99,14 +100,14 @@ cast send "$GAME" \
   --value 0.1ether --from "$P1_ADDR" --unlocked --rpc-url "$RPC_URL" >/dev/null
 
 cast send "$GAME" \
-  "joinRound(uint256)" 1 \
+  "joinRoundWithSession(uint256,address,uint64)" 1 "$SESSION_P2_ADDR" "$EXPIRY_TS" \
   --value 0.1ether --from "$P2_ADDR" --unlocked --rpc-url "$RPC_URL" >/dev/null
 
 assert_eq "Round 1 status (ACTIVE=2)" "$(cast call "$GAME" "roundStatuses(uint256)(uint8)" 1 --rpc-url "$RPC_URL")" "2"
 
-echo "[5/7] Executing makeMove via Scoped Session Key & testing anti-griefing guard [C-SC-1]..."
-cast send "$GAME" "makeMove(uint256,uint8,uint8,uint8)" 1 0 0 0 \
-  --from "$SESSION_ADDR" --unlocked --rpc-url "$RPC_URL" >/dev/null
+echo "[5/7] Simulating FULL 1v1 Mutual Crossfire (P1 <-> P2 fireSabotage) & anti-griefing guard [C-SC-1]..."
+node "$ROOT_DIR/scripts/e2e-pvp-combat-anvil.mjs" \
+  "$RPC_URL" "$GAME" "$COMBAT" 1 "$P1_ADDR" "$P2_ADDR" "$SESSION_ADDR" "$SESSION_P2_ADDR"
 
 if cast send "$COMBAT" "fireWeapon(uint256,address,address,uint8,uint8)" 1 "$P2_ADDR" "$P1_ADDR" 0 0 \
   --from "$ATTACKER_ADDR" --unlocked --rpc-url "$RPC_URL" >/dev/null 2>&1; then

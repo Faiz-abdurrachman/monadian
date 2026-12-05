@@ -73,11 +73,13 @@ export interface OnChainRoundSnapshot {
   champion: Address;
   startTime: number;
   durationSeconds: number;
+  blockTimestamp: number;
   players: Address[];
   selfState: OnChainPlayerState;
   selfHand: { pieces: number[]; used: boolean[] };
   pendingInbox: bigint;
   rivalStates: Record<string, OnChainPlayerState>;
+  rivalInboxes: Record<string, bigint>;
 }
 
 // In-memory fallback untuk ephemeral key (hilang otomatis saat tab ditutup)
@@ -513,51 +515,71 @@ export class SessionKeyManager {
     roundId: bigint,
     selfAddress: Address
   ): Promise<OnChainRoundSnapshot> {
-    const [cfgRaw, statusRaw, championRaw, startTimeRaw, playersRaw, selfStateRaw, selfHand, pendingInbox] =
-      await Promise.all([
-        publicClient.readContract({
-          address: CONTRACT_ADDRESSES.game as Address,
-          abi: MonadianGameArtifact.abi,
-          functionName: 'roundConfigs',
-          args: [roundId],
-        }) as Promise<readonly [bigint, number, number, boolean, boolean, Address]>,
-        publicClient.readContract({
-          address: CONTRACT_ADDRESSES.game as Address,
-          abi: MonadianGameArtifact.abi,
-          functionName: 'roundStatuses',
-          args: [roundId],
-        }) as Promise<number>,
-        publicClient.readContract({
-          address: CONTRACT_ADDRESSES.game as Address,
-          abi: MonadianGameArtifact.abi,
-          functionName: 'champions',
-          args: [roundId],
-        }) as Promise<Address>,
-        publicClient.readContract({
-          address: CONTRACT_ADDRESSES.game as Address,
-          abi: MonadianGameArtifact.abi,
-          functionName: 'roundStartTimes',
-          args: [roundId],
-        }) as Promise<number | bigint>,
-        publicClient.readContract({
-          address: CONTRACT_ADDRESSES.game as Address,
-          abi: MonadianGameArtifact.abi,
-          functionName: 'getRoundPlayers',
-          args: [roundId],
-        }) as Promise<Address[]>,
-        this.getPlayerStateTyped(roundId, selfAddress),
-        this.getHandPieces(roundId, selfAddress),
-        this.getPendingInbox(roundId, selfAddress),
-      ]);
+    const [
+      cfgRaw,
+      statusRaw,
+      championRaw,
+      startTimeRaw,
+      playersRaw,
+      selfStateRaw,
+      selfHand,
+      pendingInbox,
+      latestBlock,
+    ] = await Promise.all([
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'roundConfigs',
+        args: [roundId],
+      }) as Promise<readonly [bigint, number, number, boolean, boolean, Address]>,
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'roundStatuses',
+        args: [roundId],
+      }) as Promise<number>,
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'champions',
+        args: [roundId],
+      }) as Promise<Address>,
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'roundStartTimes',
+        args: [roundId],
+      }) as Promise<number | bigint>,
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'getRoundPlayers',
+        args: [roundId],
+      }) as Promise<Address[]>,
+      this.getPlayerStateTyped(roundId, selfAddress),
+      this.getHandPieces(roundId, selfAddress),
+      this.getPendingInbox(roundId, selfAddress),
+      publicClient.getBlock({ blockTag: 'latest' }),
+    ]);
 
     const rivalAddresses = playersRaw.filter((a) => a.toLowerCase() !== selfAddress.toLowerCase());
     const rivalEntries = await Promise.all(
-      rivalAddresses.map(async (addr) => [addr, await this.getPlayerStateTyped(roundId, addr)] as const)
+      rivalAddresses.map(
+        async (addr) =>
+          [
+            addr,
+            await this.getPlayerStateTyped(roundId, addr),
+            await this.getPendingInbox(roundId, addr),
+          ] as const
+      )
     );
 
     const rivalStates: Record<string, OnChainPlayerState> = {};
-    for (const [addr, st] of rivalEntries) {
-      rivalStates[addr.toLowerCase()] = st;
+    const rivalInboxes: Record<string, bigint> = {};
+    for (const [addr, st, inbox] of rivalEntries) {
+      const key = addr.toLowerCase();
+      rivalStates[key] = st;
+      rivalInboxes[key] = inbox;
     }
 
     return {
@@ -565,11 +587,13 @@ export class SessionKeyManager {
       champion: championRaw,
       startTime: Number(startTimeRaw),
       durationSeconds: Number(cfgRaw[2]),
+      blockTimestamp: Number(latestBlock.timestamp),
       players: playersRaw,
       selfState: selfStateRaw,
       selfHand,
       pendingInbox,
       rivalStates,
+      rivalInboxes,
     };
   }
 
@@ -905,7 +929,10 @@ export class SessionKeyManager {
       });
 
       // Tunggu konfirmasi 1 blok Monad (~0.3s) agar nonce berikutnya tidak bentrok aturan reserve balance
-      await publicClient.waitForTransactionReceipt({ hash });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== 'success') {
+        throw new Error('Langkah makeMove ditolak on-chain (kemungkinan tabrakan Glitch Stone)');
+      }
       return hash;
     });
   }
@@ -954,7 +981,10 @@ export class SessionKeyManager {
         ...(gas ? { gas } : {}),
       });
 
-      await publicClient.waitForTransactionReceipt({ hash });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== 'success') {
+        throw new Error('Tembakan fireSabotage ditolak on-chain');
+      }
       return hash;
     });
   }
