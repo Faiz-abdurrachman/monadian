@@ -12,6 +12,7 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  fallback,
   formatEther,
   http,
   isAddress,
@@ -22,7 +23,7 @@ import {
   Hex,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { monadTestnet, CONTRACT_ADDRESSES } from '../abi/config';
+import { monadTestnet, CONTRACT_ADDRESSES, MONAD_RPC_URLS } from '../abi/config';
 import MonadianGameArtifact from '../abi/MonadianGame.json';
 import MonadianVaultArtifact from '../abi/MonadianVault.json';
 import MonadianCombatArtifact from '../abi/MonadianCombat.json';
@@ -31,19 +32,32 @@ const SESSION_KEY_STORAGE = 'monadian_ephemeral_session_key';
 const USER_ADDRESS_STORAGE = 'monadian_user_address';
 const NATIVE_TRANSFER_GAS = 21000n;
 
-const sessionRpcTransport = http(undefined, {
-  retryCount: 4,
-  retryDelay: 500,
-});
+// Gunakan pool RPC resmi Monad (Foundation + Ankr + MonadInfra) tanpa JSON-RPC batch array
+// agar tidak terkena cap ketat 5 batches/s, sementara Multicall3 tetap menggabungkan readContract ke 1 eth_call.
+const resilientTransport =
+  MONAD_RPC_URLS.length > 1
+    ? fallback(
+        MONAD_RPC_URLS.map((url) =>
+          http(url, {
+            retryCount: 1,
+            retryDelay: 250,
+            timeout: 12_000,
+          })
+        ),
+        { rank: false, retryCount: 2, retryDelay: 350 }
+      )
+    : http(MONAD_RPC_URLS[0], {
+        retryCount: 3,
+        retryDelay: 350,
+        timeout: 12_000,
+      });
+
+const sessionRpcTransport = resilientTransport;
 
 export const publicClient = createPublicClient({
   chain: monadTestnet,
-  ...(monadTestnet.id === 10143 ? { batch: { multicall: { wait: 25 } } } : {}),
-  transport: http(undefined, {
-    batch: { batchSize: 20, wait: 25 },
-    retryCount: 5,
-    retryDelay: 500,
-  }),
+  ...(monadTestnet.id === 10143 ? { batch: { multicall: { wait: 30 } } } : {}),
+  transport: resilientTransport,
   pollingInterval: 700,
 });
 
