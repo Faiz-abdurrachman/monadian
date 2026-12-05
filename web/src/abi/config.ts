@@ -4,6 +4,16 @@ const env = ((import.meta as any).env ?? {}) as Record<string, string | undefine
 const RPC_URL = env.VITE_RPC_URL || 'https://testnet-rpc.monad.xyz';
 const CHAIN_ID = env.VITE_CHAIN_ID ? Number(env.VITE_CHAIN_ID) : 10143;
 
+export const MONAD_RPC_URLS: readonly string[] = env.VITE_RPC_URL
+  ? [env.VITE_RPC_URL]
+  : CHAIN_ID === 10143
+  ? [
+      'https://testnet-rpc.monad.xyz',
+      'https://rpc.ankr.com/monad_testnet',
+      'https://rpc-testnet.monadinfra.com',
+    ]
+  : [RPC_URL];
+
 export const monadTestnet = defineChain({
   id: CHAIN_ID,
   name: CHAIN_ID === 10143 ? 'Monad Testnet' : `Monad Local (${CHAIN_ID})`,

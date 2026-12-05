@@ -833,11 +833,17 @@ export function App() {
       }
     };
 
-    pollLiveMatch();
-    const timer = setInterval(pollLiveMatch, 1500);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleLoop = async () => {
+      await pollLiveMatch();
+      if (!cancelled) {
+        timer = setTimeout(scheduleLoop, 1600);
+      }
+    };
+    scheduleLoop();
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
   }, [currentView, isGameOver, activeRoundId, userAddress, language, refreshOnChainBalances]);
 
@@ -1559,11 +1565,17 @@ export function App() {
       } catch {}
     };
 
-    pollPlayers();
-    const timer = setInterval(pollPlayers, 1500);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleLoop = async () => {
+      await pollPlayers();
+      if (!cancelled && !hasTransitioned) {
+        timer = setTimeout(scheduleLoop, 1600);
+      }
+    };
+    scheduleLoop();
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
   }, [currentView, activeRoundId, enterOnChainMatch, language, refreshOnChainBalances, userAddress]);
 
