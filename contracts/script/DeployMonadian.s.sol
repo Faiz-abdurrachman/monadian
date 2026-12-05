@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
@@ -9,13 +9,8 @@ import {MonadianGame} from "../src/MonadianGame.sol";
 
 contract DeployMonadian is Script {
     function run() external {
-        uint256 deployerPrivateKey = vm.envOr("PRIVATE_KEY", uint256(0));
-
-        if (deployerPrivateKey != 0) {
-            vm.startBroadcast(deployerPrivateKey);
-        } else {
-            vm.startBroadcast();
-        }
+        // Gunakan Foundry encrypted keystore (--account) atau --interactive / hardware wallet
+        vm.startBroadcast();
 
         MonadianCombat combat = new MonadianCombat();
         MonadianVault vault = new MonadianVault();

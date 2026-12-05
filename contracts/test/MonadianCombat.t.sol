@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {MonadianCombat} from "../src/MonadianCombat.sol";
@@ -20,9 +20,9 @@ contract MonadianCombatTest is Test {
         uint256 roundId = 1;
         uint8 bitPos = 12; // Koordinat petak (4, 1) -> 1 * 8 + 4 = 12
 
-        // Player A menembak Player B
-        vm.prank(playerA);
-        combat.fireWeapon(roundId, playerB, AttackType.GLITCH_STONE, bitPos);
+        // Hanya gameContract yang boleh menembakkan senjata atas nama playerA
+        vm.prank(gameContract);
+        combat.fireWeapon(roundId, playerA, playerB, AttackType.GLITCH_STONE, bitPos);
 
         // Inbox Player B harus berisi bit ke-12
         uint64 expectedMask = uint64(1) << bitPos;
@@ -37,18 +37,17 @@ contract MonadianCombatTest is Test {
         uint8 bitPos1 = 5;
         uint8 bitPos2 = 18;
 
-        // Player A dan C serang Player B
-        vm.prank(playerA);
-        combat.fireWeapon(roundId, playerB, AttackType.GLITCH_STONE, bitPos1);
-        vm.prank(address(0xCCCC));
-        combat.fireWeapon(roundId, playerB, AttackType.GLITCH_STONE, bitPos2);
+        // Player A dan C serang Player B via gameContract
+        vm.startPrank(gameContract);
+        combat.fireWeapon(roundId, playerA, playerB, AttackType.GLITCH_STONE, bitPos1);
+        combat.fireWeapon(roundId, address(0xCCCC), playerB, AttackType.GLITCH_STONE, bitPos2);
 
         uint64 expected = (uint64(1) << bitPos1) | (uint64(1) << bitPos2);
         assertEq(combat.getPendingInbox(roundId, playerB), expected);
 
         // Game contract memanggil consumeInbox untuk Player B
-        vm.prank(gameContract);
         uint64 consumed = combat.consumeInbox(roundId, playerB);
+        vm.stopPrank();
 
         assertEq(consumed, expected);
         // Inbox Player B sekarang kosong
@@ -57,9 +56,16 @@ contract MonadianCombatTest is Test {
 
     function test_RevertIfSelfAttack() public {
         uint256 roundId = 1;
-        vm.prank(playerA);
+        vm.prank(gameContract);
         vm.expectRevert("Cannot attack self");
-        combat.fireWeapon(roundId, playerA, AttackType.GLITCH_STONE, 0);
+        combat.fireWeapon(roundId, playerA, playerA, AttackType.GLITCH_STONE, 0);
+    }
+
+    function test_RevertIfFireWeaponNotGame() public {
+        uint256 roundId = 1;
+        vm.prank(playerA);
+        vm.expectRevert("Only game contract");
+        combat.fireWeapon(roundId, playerA, playerB, AttackType.GLITCH_STONE, 0);
     }
 
     function test_RevertIfConsumeInboxNotGame() public {

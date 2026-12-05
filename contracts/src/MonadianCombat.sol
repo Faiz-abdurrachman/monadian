@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 import {AttackType} from "./Structs.sol";
 import {IMonadianCombat} from "./interfaces/IMonadianCombat.sol";
@@ -10,6 +10,7 @@ import {IMonadianCombat} from "./interfaces/IMonadianCombat.sol";
  *         sehingga validator Monad dapat mengeksekusi semua transaksi pemain secara murni paralel.
  */
 contract MonadianCombat is IMonadianCombat {
+    address public immutable DEPLOYER;
     address public gameContract;
 
     // roundId => target => pendingStonesMask (uint64)
@@ -24,9 +25,12 @@ contract MonadianCombat is IMonadianCombat {
         require(msg.sender == gameContract, "Only game contract");
     }
 
-    constructor() {}
+    constructor() {
+        DEPLOYER = msg.sender;
+    }
 
     function setGameContract(address _gameContract) external {
+        require(msg.sender == DEPLOYER, "Only deployer");
         require(gameContract == address(0), "Game contract already set");
         require(_gameContract != address(0), "Invalid address");
         gameContract = _gameContract;
@@ -34,21 +38,24 @@ contract MonadianCombat is IMonadianCombat {
 
     /**
      * @notice Menembakkan senjata sabotase ke inbox pemain target.
-     * @dev HANYA menulis ke slot targetInboxes (tidak menyentuh board atau slot memori lain).
+     * @dev Hanya dapat dipanggil oleh MonadianGame setelah validasi mana, status ronde,
+     *      dan mode senjata (weaponsEnabled). HANYA menulis ke slot targetInboxes.
      */
     function fireWeapon(
         uint256 roundId,
+        address attacker,
         address target,
         AttackType weapon,
         uint8 targetBitPosition
-    ) external override {
-        require(msg.sender == gameContract || msg.sender != target, "Cannot attack self");
+    ) external override onlyGame {
+        require(attacker != address(0) && target != address(0), "Invalid address");
+        require(attacker != target, "Cannot attack self");
         require(targetBitPosition < 64, "Invalid target bit");
 
         uint64 stoneBit = uint64(1) << targetBitPosition;
         targetInboxes[roundId][target] |= stoneBit;
 
-        emit AttackDispatched(roundId, msg.sender, target, weapon, 1);
+        emit AttackDispatched(roundId, attacker, target, weapon, 1);
     }
 
     /**

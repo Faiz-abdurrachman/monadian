@@ -1,0 +1,23 @@
+title = "Monadian Web3 Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "evm-private-key-hex"
+description = "Potential EVM/Monad 64-hex private key assignment"
+regex = '''(?i)(private[_-]?key|deployer[_-]?key|signer[_-]?key)\s*[:=]\s*["']?(0x)?[0-9a-f]{64}["']?'''
+tags = ["key", "web3", "monad"]
+
+[[rules]]
+id = "bip39-mnemonic"
+description = "Potential BIP-39 mnemonic phrase assignment"
+regex = '''(?i)(mnemonic|seed[_-]?phrase)\s*[:=]\s*["'][a-z]+(\s+[a-z]+){11,23}["']'''
+tags = ["mnemonic", "web3"]
+
+[allowlist]
+description = "Allowlist Foundry vendored dependencies and local Anvil test addresses"
+paths = [
+  '''contracts/lib/.*''',
+  '''web/node_modules/.*''',
+]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
-import {PlayerState, RoundConfig, RoundStatus, AttackType} from "./Structs.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {PlayerState, RoundConfig, RoundStatus, AttackType, SessionAuth} from "./Structs.sol";
 import {MonadianPieces} from "./MonadianPieces.sol";
 import {IMonadianCombat} from "./interfaces/IMonadianCombat.sol";
 import {IMonadianVault} from "./interfaces/IMonadianVault.sol";
@@ -11,13 +12,16 @@ import {IMonadianGame} from "./interfaces/IMonadianGame.sol";
  * @title MonadianGame
  * @notice Game Core Engine untuk Monadian di Monad.
  *         Menerapkan penyimpanan papan uint64, logika bitwise collision & line clears,
- *         Mempool Mana engine, dan matchmaking terisolasi.
+ *         Mempool Mana engine, scoped ephemeral session keys, serta matchmaking & refund aman.
  */
-contract MonadianGame is IMonadianGame {
+contract MonadianGame is IMonadianGame, ReentrancyGuard {
     uint64 private constant ROW_MASK = 0xFF;
     uint64 private constant COL_MASK = 0x0101010101010101;
     uint32 public constant AFK_TIMEOUT = 8 seconds;
+    uint32 public constant MATCHMAKING_TIMEOUT = 10 minutes;
     uint32 public constant GLITCH_STONE_COST = 30;
+    uint8 public constant MAX_COMBO_STREAK = 25;
+    uint64 public constant MAX_SESSION_TTL = 1 hours;
 
     IMonadianCombat public immutable COMBAT_MODULE;
     IMonadianVault public immutable VAULT_MODULE;
@@ -26,6 +30,8 @@ contract MonadianGame is IMonadianGame {
 
     mapping(uint256 => RoundConfig) public roundConfigs;
     mapping(uint256 => RoundStatus) public roundStatuses;
+    mapping(uint256 => address) public roundCreators;
+    mapping(uint256 => uint32) public roundCreatedAt;
     mapping(uint256 => bytes32) public roundSeeds;
     mapping(uint256 => uint32) public roundStartTimes;
     mapping(uint256 => address[]) public roundPlayers;
@@ -33,6 +39,9 @@ contract MonadianGame is IMonadianGame {
 
     // roundId => player => PlayerState (Storage Terisolasi 100% Monad Parallel)
     mapping(uint256 => mapping(address => PlayerState)) public playerStates;
+
+    // roundId => sessionKey => SessionAuth (izin terbatas HANYA untuk makeMove & fireSabotage)
+    mapping(uint256 => mapping(address => SessionAuth)) public roundSessionKeys;
 
     // Podium ranks per round
     mapping(uint256 => address) public champions;
@@ -51,19 +60,38 @@ contract MonadianGame is IMonadianGame {
      */
     function createRound(RoundConfig calldata config) external override returns (uint256 roundId) {
         require(config.maxPlayers >= 2 && config.maxPlayers <= 32, "Invalid maxPlayers");
-        require(config.durationSeconds >= 30, "Duration too short");
+        require(config.durationSeconds >= 30 && config.durationSeconds <= 3600, "Invalid duration");
+        require(config.sponsorToken == address(0), "Only native MON supported");
 
         roundId = nextRoundId++;
         roundConfigs[roundId] = config;
         roundStatuses[roundId] = RoundStatus.MATCHMAKING;
+        roundCreators[roundId] = msg.sender;
+        roundCreatedAt[roundId] = uint32(block.timestamp);
 
-        emit RoundCreated(roundId, config.maxPlayers, config.entryFee);
+        emit RoundCreated(roundId, msg.sender, config.maxPlayers, config.entryFee);
     }
 
     /**
      * @notice Pemain bergabung ke ronde pertandingan.
      */
-    function joinRound(uint256 roundId) external payable override {
+    function joinRound(uint256 roundId) external payable override nonReentrant {
+        _joinRound(roundId, address(0), 0);
+    }
+
+    /**
+     * @notice Pemain bergabung sekaligus mendaftarkan ephemeral session key dalam 1 transaksi.
+     */
+    function joinRoundWithSession(
+        uint256 roundId,
+        address sessionKey,
+        uint64 sessionExpiry
+    ) external payable override nonReentrant {
+        require(sessionKey != address(0), "Invalid session key");
+        _joinRound(roundId, sessionKey, sessionExpiry);
+    }
+
+    function _joinRound(uint256 roundId, address sessionKey, uint64 sessionExpiry) internal {
         require(roundStatuses[roundId] == RoundStatus.MATCHMAKING, "Not in matchmaking");
         RoundConfig memory config = roundConfigs[roundId];
         require(msg.value == config.entryFee, "Incorrect entry fee");
@@ -72,13 +100,13 @@ contract MonadianGame is IMonadianGame {
         PlayerState storage state = playerStates[roundId][msg.sender];
         require(!state.isAlive && state.lastMoveTimestamp == 0, "Already joined");
 
-        // Inisialisasi state pemain
+        // Strict CEI: selesaikan seluruh mutasi state internal sebelum external call ke Vault
         state.isAlive = true;
         state.board = 0;
         state.mana = 0;
         state.score = 0;
-        state.comboStreak = 0;
         state.handCycle = 0;
+        state.comboStreak = 0;
         state.usedPiecesMask = 0;
         state.koBadges = 0;
         state.lastMoveTimestamp = uint32(block.timestamp);
@@ -87,31 +115,115 @@ contract MonadianGame is IMonadianGame {
         roundPlayers[roundId].push(msg.sender);
         activePlayersCount[roundId] += 1;
 
-        if (msg.value > 0) {
-            VAULT_MODULE.depositEntry{value: msg.value}(roundId);
+        if (sessionKey != address(0)) {
+            _bindSessionKey(roundId, msg.sender, sessionKey, sessionExpiry);
         }
 
         emit PlayerJoined(roundId, msg.sender);
 
-        // Jika lobi penuh, otomatis mulai ronde
+        // Jika lobi penuh, otomatis mulai ronde sebelum interaksi eksternal
         if (roundPlayers[roundId].length == config.maxPlayers) {
             _startRound(roundId);
+        }
+
+        if (msg.value > 0) {
+            VAULT_MODULE.depositEntry{value: msg.value}(roundId);
         }
     }
 
     /**
-     * @notice Memulai ronde pertandingan secara manual (oleh host atau jika pemain cukup).
+     * @notice Mendaftarkan ephemeral session key untuk ronde spesifik (HANYA makeMove & fireSabotage).
+     */
+    function authorizeSessionKey(
+        uint256 roundId,
+        address sessionKey,
+        uint64 expiry
+    ) external override {
+        RoundStatus status = roundStatuses[roundId];
+        require(status == RoundStatus.MATCHMAKING || status == RoundStatus.ACTIVE, "Round not open");
+        require(playerStates[roundId][msg.sender].isAlive, "Not an active player");
+        _bindSessionKey(roundId, msg.sender, sessionKey, expiry);
+    }
+
+    function _bindSessionKey(
+        uint256 roundId,
+        address player,
+        address sessionKey,
+        uint64 expiry
+    ) internal {
+        require(sessionKey != address(0) && sessionKey != player, "Invalid session key");
+        require(playerStates[roundId][sessionKey].lastMoveTimestamp == 0, "Cannot bind player as session key");
+        require(
+            expiry > block.timestamp && expiry <= block.timestamp + MAX_SESSION_TTL,
+            "Invalid session expiry"
+        );
+
+        SessionAuth memory existing = roundSessionKeys[roundId][sessionKey];
+        require(existing.player == address(0) || existing.player == player, "Session key already bound");
+
+        roundSessionKeys[roundId][sessionKey] = SessionAuth({player: player, expiry: expiry});
+        emit SessionKeyAuthorized(roundId, player, sessionKey, expiry);
+    }
+
+    function _resolveActor(uint256 roundId) internal view returns (address) {
+        if (playerStates[roundId][msg.sender].isAlive) {
+            return msg.sender;
+        }
+        SessionAuth memory auth = roundSessionKeys[roundId][msg.sender];
+        if (auth.player != address(0) && block.timestamp <= auth.expiry) {
+            return auth.player;
+        }
+        return msg.sender;
+    }
+
+    /**
+     * @notice Memulai ronde pertandingan secara manual oleh host, atau oleh siapa saja setelah MATCHMAKING_TIMEOUT.
      */
     function startRound(uint256 roundId) external override {
         require(roundStatuses[roundId] == RoundStatus.MATCHMAKING, "Not in matchmaking");
         require(roundPlayers[roundId].length >= 2, "Need at least 2 players");
+        require(
+            msg.sender == roundCreators[roundId] ||
+                block.timestamp >= uint256(roundCreatedAt[roundId]) + MATCHMAKING_TIMEOUT,
+            "Only creator before timeout"
+        );
         _startRound(roundId);
+    }
+
+    /**
+     * @notice Membatalkan ronde yang masih di MATCHMAKING dan mengkreditkan refund penuh ke seluruh pemain.
+     */
+    function cancelRound(uint256 roundId) external override nonReentrant {
+        require(roundStatuses[roundId] == RoundStatus.MATCHMAKING, "Not in matchmaking");
+        bool isCreator = msg.sender == roundCreators[roundId];
+        bool isTimedOut = block.timestamp >= uint256(roundCreatedAt[roundId]) + MATCHMAKING_TIMEOUT;
+        bool isParticipant = playerStates[roundId][msg.sender].lastMoveTimestamp != 0;
+        require(isCreator || (isTimedOut && isParticipant), "Not authorized to cancel");
+
+        roundStatuses[roundId] = RoundStatus.CANCELLED;
+        activePlayersCount[roundId] = 0;
+
+        uint256 entryFee = roundConfigs[roundId].entryFee;
+        address[] memory players = roundPlayers[roundId];
+
+        for (uint256 i = 0; i < players.length; i++) {
+            playerStates[roundId][players[i]].isAlive = false;
+        }
+
+        VAULT_MODULE.markCancelled(roundId);
+        if (entryFee > 0) {
+            for (uint256 i = 0; i < players.length; i++) {
+                VAULT_MODULE.creditRefund(roundId, players[i], entryFee);
+            }
+        }
+
+        emit RoundCancelled(roundId, msg.sender);
     }
 
     function _startRound(uint256 roundId) internal {
         roundStatuses[roundId] = RoundStatus.ACTIVE;
         bytes32 seed = keccak256(
-            abi.encodePacked(block.prevrandao, block.timestamp, roundId)
+            abi.encodePacked(block.prevrandao, block.timestamp, roundId, roundPlayers[roundId].length)
         );
         roundSeeds[roundId] = seed;
         roundStartTimes[roundId] = uint32(block.timestamp);
@@ -127,40 +239,44 @@ contract MonadianGame is IMonadianGame {
 
     /**
      * @notice Mengeksekusi penempatan balok secara bitwise di atas grid 8x8.
-     * @dev Fungsi ini HANYA menulis ke slot playerStates[roundId][msg.sender].
+     * @dev Dapat dipanggil oleh pemain langsung atau session key terotorisasi untuk ronde ini.
      */
     function makeMove(
         uint256 roundId,
         uint8 pieceSlot,
         uint8 x,
         uint8 y
-    ) external override {
+    ) external override nonReentrant {
         require(roundStatuses[roundId] == RoundStatus.ACTIVE, "Round not active");
-        PlayerState storage state = playerStates[roundId][msg.sender];
+        require(
+            block.timestamp <= uint256(roundStartTimes[roundId]) + roundConfigs[roundId].durationSeconds,
+            "Round duration expired"
+        );
+
+        address actor = _resolveActor(roundId);
+        PlayerState storage state = playerStates[roundId][actor];
         require(state.isAlive, "Player eliminated");
         require(pieceSlot < 3, "Invalid pieceSlot");
         require(((state.usedPiecesMask >> pieceSlot) & 1) == 0, "Piece slot already used");
 
         // 1. Konsumsi sabotase yang masuk dari Combat Inbox (milik sendiri)
-        uint64 incomingSabotage = COMBAT_MODULE.consumeInbox(roundId, msg.sender);
-        if (incomingSabotage != 0) {
-            state.board |= incomingSabotage;
-        }
+        uint64 incomingSabotage = COMBAT_MODULE.consumeInbox(roundId, actor);
+        uint64 boardWithSabotage = state.board | incomingSabotage;
 
         // 2. Ambil ID balok deterministik dan masker bitwise pada (x, y)
         uint8 pieceId = MonadianPieces.getDeterministicPiece(
             roundSeeds[roundId],
-            msg.sender,
+            actor,
             state.handCycle,
             pieceSlot
         );
         uint64 pieceMask = MonadianPieces.getMaskAt(pieceId, x, y);
 
         // 3. Validasi Tabrakan Bitwise (Hanya 1 operasi AND + ISZERO)
-        require((state.board & pieceMask) == 0, "Move Invalid: Collision Detected");
+        require((boardWithSabotage & pieceMask) == 0, "Move Invalid: Collision Detected");
 
         // 4. Pasang Balok (Hanya 1 operasi OR)
-        uint64 currentBoard = state.board | pieceMask;
+        uint64 currentBoard = boardWithSabotage | pieceMask;
 
         // 5. Periksa dan Ledakkan Garis (Row & Column Clearance Simultan)
         uint8 linesCleared = 0;
@@ -187,14 +303,16 @@ contract MonadianGame is IMonadianGame {
         // Hapus seluruh baris dan kolom yang penuh secara simultan
         currentBoard &= ~clearMask;
 
-        // 6. Perhitungan Kombo & Distribusi Mana
+        // 6. Perhitungan Kombo & Distribusi Mana (aman dari overflow uint8/uint16)
         if (linesCleared > 0) {
-            state.comboStreak += 1;
+            if (state.comboStreak < MAX_COMBO_STREAK) {
+                state.comboStreak += 1;
+            }
             uint32 baseMana = linesCleared == 1 ? 10 : (linesCleared == 2 ? 25 : (linesCleared == 3 ? 50 : 80));
             uint32 earnedMana = (baseMana * (10 + (uint32(state.comboStreak) * 5))) / 10;
             state.mana += earnedMana;
-            state.score += uint16(linesCleared * 10 * state.comboStreak);
-            emit ComboScored(roundId, msg.sender, state.comboStreak, earnedMana);
+            state.score += uint32(linesCleared) * 10 * uint32(state.comboStreak);
+            emit ComboScored(roundId, actor, state.comboStreak, earnedMana);
         } else {
             state.comboStreak = 0;
             state.score += 5;
@@ -203,7 +321,6 @@ contract MonadianGame is IMonadianGame {
         // 7. Perbarui Balok Tangan (Hand Cycle)
         state.usedPiecesMask |= uint8(uint256(1) << pieceSlot);
         if (state.usedPiecesMask == 7) {
-            // Seluruh 3 balok di tangan sudah terpasang
             state.usedPiecesMask = 0;
             state.handCycle += 1;
         }
@@ -211,7 +328,7 @@ contract MonadianGame is IMonadianGame {
         state.board = currentBoard;
         state.lastMoveTimestamp = uint32(block.timestamp);
 
-        emit PiecePlaced(roundId, msg.sender, currentBoard, linesCleared);
+        emit PiecePlaced(roundId, actor, currentBoard, linesCleared);
     }
 
     /**
@@ -221,12 +338,19 @@ contract MonadianGame is IMonadianGame {
         uint256 roundId,
         address target,
         uint8 targetBitPosition
-    ) external override {
+    ) external override nonReentrant {
         require(roundStatuses[roundId] == RoundStatus.ACTIVE, "Round not active");
-        PlayerState storage attackerState = playerStates[roundId][msg.sender];
+        require(roundConfigs[roundId].weaponsEnabled, "Weapons disabled in Zen mode");
+        require(
+            block.timestamp <= uint256(roundStartTimes[roundId]) + roundConfigs[roundId].durationSeconds,
+            "Round duration expired"
+        );
+
+        address actor = _resolveActor(roundId);
+        PlayerState storage attackerState = playerStates[roundId][actor];
         require(attackerState.isAlive, "Attacker eliminated");
         require(attackerState.mana >= GLITCH_STONE_COST, "Insufficient mana");
-        require(target != msg.sender, "Cannot attack self");
+        require(target != actor, "Cannot attack self");
 
         PlayerState storage targetState = playerStates[roundId][target];
         require(targetState.isAlive, "Target already eliminated");
@@ -235,6 +359,7 @@ contract MonadianGame is IMonadianGame {
 
         COMBAT_MODULE.fireWeapon(
             roundId,
+            actor,
             target,
             AttackType.GLITCH_STONE,
             targetBitPosition
@@ -242,15 +367,82 @@ contract MonadianGame is IMonadianGame {
     }
 
     /**
-     * @notice Mengeliminasi pemain yang AFK melebihi batas waktu giliran (4s + toleransi = 8s).
+     * @notice Mengeliminasi pemain yang AFK melebihi batas waktu giliran (AFK_TIMEOUT = 8 detik).
      */
-    function claimTimeout(uint256 roundId, address target) external override {
+    function claimTimeout(uint256 roundId, address target) external override nonReentrant {
         require(roundStatuses[roundId] == RoundStatus.ACTIVE, "Round not active");
         PlayerState storage targetState = playerStates[roundId][target];
         require(targetState.isAlive, "Target already eliminated");
-        require(block.timestamp > targetState.lastMoveTimestamp + AFK_TIMEOUT, "Target not timed out");
+        require(block.timestamp > uint256(targetState.lastMoveTimestamp) + AFK_TIMEOUT, "Target not timed out");
 
         _eliminatePlayer(roundId, target);
+    }
+
+    /**
+     * @notice Menyelesaikan ronde berdasarkan skor tertinggi ketika durationSeconds berakhir.
+     */
+    function endRoundByTimer(uint256 roundId) external override nonReentrant {
+        require(roundStatuses[roundId] == RoundStatus.ACTIVE, "Round not active");
+        require(
+            block.timestamp > uint256(roundStartTimes[roundId]) + roundConfigs[roundId].durationSeconds,
+            "Round still in progress"
+        );
+
+        address[] memory players = roundPlayers[roundId];
+        address top1 = address(0);
+        address top2 = address(0);
+        address top3 = address(0);
+        uint32 score1 = 0;
+        uint32 score2 = 0;
+        uint32 score3 = 0;
+
+        for (uint256 i = 0; i < players.length; i++) {
+            address p = players[i];
+            PlayerState storage st = playerStates[roundId][p];
+            if (!st.isAlive) continue;
+
+            uint32 s = st.score;
+            if (top1 == address(0) || s > score1) {
+                top3 = top2;
+                score3 = score2;
+                top2 = top1;
+                score2 = score1;
+                top1 = p;
+                score1 = s;
+            } else if (top2 == address(0) || s > score2) {
+                top3 = top2;
+                score3 = score2;
+                top2 = p;
+                score2 = s;
+            } else if (top3 == address(0) || s > score3) {
+                top3 = p;
+                score3 = s;
+            }
+        }
+
+        require(top1 != address(0), "No alive players");
+
+        if (runnersUp[roundId] == address(0) && top2 != address(0)) {
+            runnersUp[roundId] = top2;
+            playerStates[roundId][top2].finishRank = 2;
+        }
+        if (thirdPlaces[roundId] == address(0) && top3 != address(0)) {
+            thirdPlaces[roundId] = top3;
+            playerStates[roundId][top3].finishRank = 3;
+        }
+
+        for (uint256 i = 0; i < players.length; i++) {
+            address p = players[i];
+            if (p != top1 && playerStates[roundId][p].isAlive) {
+                playerStates[roundId][p].isAlive = false;
+                if (playerStates[roundId][p].finishRank == 0) {
+                    playerStates[roundId][p].finishRank = 4;
+                }
+            }
+        }
+
+        activePlayersCount[roundId] = 1;
+        _finalizeWinner(roundId, top1);
     }
 
     /**
@@ -277,37 +469,45 @@ contract MonadianGame is IMonadianGame {
 
         // Jika tersisa 1 pemain hidup -> JUARA DITEMUKAN!
         if (activePlayersCount[roundId] == 1) {
-            _finalizeWinner(roundId);
+            address champion = address(0);
+            address[] memory players = roundPlayers[roundId];
+            for (uint256 i = 0; i < players.length; i++) {
+                if (playerStates[roundId][players[i]].isAlive) {
+                    champion = players[i];
+                    break;
+                }
+            }
+            _finalizeWinner(roundId, champion);
         }
     }
 
-    function _finalizeWinner(uint256 roundId) internal {
+    function _finalizeWinner(uint256 roundId, address champion) internal {
+        require(champion != address(0), "Champion not found");
         roundStatuses[roundId] = RoundStatus.COMPLETED;
-
-        // Cari pemain yang masih hidup sebagai juara
-        address champion = address(0);
-        address[] memory players = roundPlayers[roundId];
-        for (uint256 i = 0; i < players.length; i++) {
-            if (playerStates[roundId][players[i]].isAlive) {
-                champion = players[i];
-                playerStates[roundId][champion].finishRank = 1;
-                break;
-            }
-        }
-
+        playerStates[roundId][champion].finishRank = 1;
         champions[roundId] = champion;
+
         emit RoundEnded(roundId, champion);
 
-        // Settle pot hadiah atomik via MonadianVault
-        VAULT_MODULE.settleRound(
-            roundId,
-            champion,
-            runnersUp[roundId],
-            thirdPlaces[roundId]
-        );
+        // Settle pot hadiah secara Pull-Over-Push via MonadianVault
+        if (roundConfigs[roundId].winnerTakesAll) {
+            VAULT_MODULE.settleWinnerTakesAll(roundId, champion);
+        } else {
+            VAULT_MODULE.settleRound(
+                roundId,
+                champion,
+                runnersUp[roundId],
+                thirdPlaces[roundId]
+            );
+        }
     }
 
     // --- VIEW FUNCTIONS ---
+
+    function isRoundOpenForBounty(uint256 roundId) external view returns (bool) {
+        RoundStatus s = roundStatuses[roundId];
+        return s == RoundStatus.MATCHMAKING || s == RoundStatus.ACTIVE;
+    }
 
     function getPlayerState(uint256 roundId, address player)
         external

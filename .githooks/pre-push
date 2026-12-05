@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Git pre-push security gate: blokir push jika ada secret leak, CVE, test gagal, atau build rusak
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+echo "🔒 Running pre-push security gate..."
+"$ROOT_DIR/scripts/security-check.sh" --fast

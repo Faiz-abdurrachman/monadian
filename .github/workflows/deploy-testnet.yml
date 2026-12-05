@@ -1,0 +1,171 @@
+name: Deploy Hardened Contracts to Monad Testnet
+
+on:
+  workflow_dispatch:
+    inputs:
+      rpc_url:
+        description: "Monad Testnet RPC URL (must resolve to Chain ID 10143)"
+        required: false
+        default: "https://testnet-rpc.monad.xyz"
+      create_sync_pr:
+        description: "Automatically open PR updating web/src/abi/config.ts & ABIs"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  deploy-testnet:
+    name: Deploy, Verify & Sync Monad Testnet (10143)
+    runs-on: ubuntu-latest
+    environment: monad-testnet
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Guard — Verify target RPC is strictly Monad Testnet (10143)
+        env:
+          RPC_URL: ${{ inputs.rpc_url || 'https://testnet-rpc.monad.xyz' }}
+        run: |
+          CHAIN_ID="$(cast chain-id --rpc-url "$RPC_URL")"
+          echo "Detected Chain ID: $CHAIN_ID"
+          if [ "$CHAIN_ID" != "10143" ]; then
+            echo "::error::Refusing to deploy: workflow is strictly restricted to Monad Testnet (10143), got $CHAIN_ID"
+            exit 1
+          fi
+
+      - name: Guard — Verify testnet deployer secret is configured
+        env:
+          DEPLOYER_KEY: ${{ secrets.MONAD_TESTNET_DEPLOYER_KEY }}
+        run: |
+          if [ -z "$DEPLOYER_KEY" ]; then
+            echo "::error::Missing secret MONAD_TESTNET_DEPLOYER_KEY in GitHub Environment 'monad-testnet'"
+            exit 1
+          fi
+
+      - name: Pre-flight Foundry security, fuzz & invariant tests
+        working-directory: contracts
+        run: forge test -vv
+
+      - name: Deploy hardened contracts (EIP-1559)
+        working-directory: contracts
+        env:
+          RPC_URL: ${{ inputs.rpc_url || 'https://testnet-rpc.monad.xyz' }}
+          DEPLOYER_KEY: ${{ secrets.MONAD_TESTNET_DEPLOYER_KEY }}
+        run: |
+          forge script script/DeployMonadian.s.sol:DeployMonadian \
+            --rpc-url "$RPC_URL" \
+            --broadcast \
+            --private-key "$DEPLOYER_KEY"
+
+      - name: Sync minimal ABIs & update web/src/abi/config.ts
+        id: sync
+        run: |
+          BROADCAST_REL="contracts/broadcast/DeployMonadian.s.sol/10143/run-latest.json"
+          node scripts/sync-contracts.mjs --broadcast "$BROADCAST_REL"
+          read -r COMBAT VAULT GAME < <(
+            node -e '
+              const fs = require("fs");
+              const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const m = {};
+              for (const tx of j.transactions) {
+                if (tx.transactionType === "CREATE") m[tx.contractName] = tx.contractAddress;
+              }
+              console.log(m.MonadianCombat, m.MonadianVault, m.MonadianGame);
+            ' "$BROADCAST_REL"
+          )
+          echo "combat=$COMBAT" >> "$GITHUB_OUTPUT"
+          echo "vault=$VAULT" >> "$GITHUB_OUTPUT"
+          echo "game=$GAME" >> "$GITHUB_OUTPUT"
+
+      - name: Post-deploy on-chain bytecode & wiring verification
+        env:
+          RPC_URL: ${{ inputs.rpc_url || 'https://testnet-rpc.monad.xyz' }}
+          COMBAT: ${{ steps.sync.outputs.combat }}
+          VAULT: ${{ steps.sync.outputs.vault }}
+          GAME: ${{ steps.sync.outputs.game }}
+        run: |
+          for pair in "Combat:$COMBAT" "Vault:$VAULT" "Game:$GAME"; do
+            name="${pair%%:*}"; addr="${pair#*:}"
+            code="$(cast code "$addr" --rpc-url "$RPC_URL")"
+            if [ "$code" = "0x" ] || [ "${#code}" -lt 10 ]; then
+              echo "::error::$name ($addr) has no deployed bytecode!"
+              exit 1
+            fi
+          done
+
+          check_eq() {
+            local label="$1" actual="$2" expected="$3"
+            if [ "${actual,,}" != "${expected,,}" ]; then
+              echo "::error::$label mismatch: actual=$actual expected=$expected"
+              exit 1
+            fi
+            echo "[OK] $label == $actual"
+          }
+
+          check_eq "Combat.gameContract()" "$(cast call "$COMBAT" "gameContract()(address)" --rpc-url "$RPC_URL")" "$GAME"
+          check_eq "Vault.gameContract()" "$(cast call "$VAULT" "gameContract()(address)" --rpc-url "$RPC_URL")" "$GAME"
+          check_eq "Game.COMBAT_MODULE()" "$(cast call "$GAME" "COMBAT_MODULE()(address)" --rpc-url "$RPC_URL")" "$COMBAT"
+          check_eq "Game.VAULT_MODULE()" "$(cast call "$GAME" "VAULT_MODULE()(address)" --rpc-url "$RPC_URL")" "$VAULT"
+
+      - name: Verify frontend builds cleanly against new addresses
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Open automated PR syncing new Testnet addresses
+        if: ${{ inputs.create_sync_pr != false }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMBAT: ${{ steps.sync.outputs.combat }}
+          VAULT: ${{ steps.sync.outputs.vault }}
+          GAME: ${{ steps.sync.outputs.game }}
+        run: |
+          BRANCH="chore/sync-testnet-${GITHUB_RUN_NUMBER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add web/src/abi/config.ts web/src/abi/MonadianCombat.json web/src/abi/MonadianVault.json web/src/abi/MonadianGame.json
+          if git diff --cached --quiet; then
+            echo "No ABI/config changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(deploy): sync Monad Testnet (10143) addresses & ABIs"
+          git push -u origin "$BRANCH"
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(deploy): sync Monad Testnet contracts (#${GITHUB_RUN_NUMBER})" \
+            --body "Automated Monad Testnet (10143) deployment verified on-chain.\n\n- **MonadianCombat:** \`${COMBAT}\`\n- **MonadianVault:** \`${VAULT}\`\n- **MonadianGame:** \`${GAME}\`\n\nAll post-deploy bytecode, 2-way contract wiring, and frontend production build checks passed."
+
+      - name: Write Deployment Summary
+        env:
+          COMBAT: ${{ steps.sync.outputs.combat }}
+          VAULT: ${{ steps.sync.outputs.vault }}
+          GAME: ${{ steps.sync.outputs.game }}
+        run: |
+          {
+            echo "## Monad Testnet (10143) Deployment Complete"
+            echo ""
+            echo "| Contract | Address | Explorer |"
+            echo "|---|---|---|"
+            echo "| **MonadianCombat** | \`${COMBAT}\` | [View](https://testnet.monadexplorer.com/address/${COMBAT}) |"
+            echo "| **MonadianVault** | \`${VAULT}\` | [View](https://testnet.monadexplorer.com/address/${VAULT}) |"
+            echo "| **MonadianGame** | \`${GAME}\` | [View](https://testnet.monadexplorer.com/address/${GAME}) |"
+          } >> "$GITHUB_STEP_SUMMARY"

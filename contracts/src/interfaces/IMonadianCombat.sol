@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.26;
+pragma solidity 0.8.28;
 
 import {AttackType} from "../Structs.sol";
 
@@ -14,6 +14,7 @@ interface IMonadianCombat {
 
     function fireWeapon(
         uint256 roundId,
+        address attacker,
         address target,
         AttackType weapon,
         uint8 targetBitPosition

@@ -8,6 +8,10 @@ web/dist/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
+contracts/slither_results.json
+contracts/medusa-corpus/
+contracts/.medusa-artifact-hash
+contracts/crytic-export/
 
 # Vercel & Environment
 .vercel
