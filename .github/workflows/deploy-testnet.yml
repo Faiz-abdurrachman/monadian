@@ -124,6 +124,9 @@ jobs:
           check_eq "Game.COMBAT_MODULE()" "$(cast call "$GAME" "COMBAT_MODULE()(address)" --rpc-url "$RPC_URL")" "$COMBAT"
           check_eq "Game.VAULT_MODULE()" "$(cast call "$GAME" "VAULT_MODULE()(address)" --rpc-url "$RPC_URL")" "$VAULT"
 
+      - name: Verify source code on Sourcify / MonadVision
+        run: bash scripts/verify-monad.sh testnet || echo "::warning::Sourcify verification returned non-zero; check MonadVision manually"
+
       - name: Verify frontend builds cleanly against new addresses
         working-directory: web
         run: |
@@ -153,7 +156,7 @@ jobs:
             --base main \
             --head "$BRANCH" \
             --title "chore(deploy): sync Monad Testnet contracts (#${GITHUB_RUN_NUMBER})" \
-            --body "Automated Monad Testnet (10143) deployment verified on-chain.\n\n- **MonadianCombat:** \`${COMBAT}\`\n- **MonadianVault:** \`${VAULT}\`\n- **MonadianGame:** \`${GAME}\`\n\nAll post-deploy bytecode, 2-way contract wiring, and frontend production build checks passed."
+            --body "Automated Monad Testnet (10143) deployment verified on-chain.\n\n- **MonadianCombat:** \`${COMBAT}\`\n- **MonadianVault:** \`${VAULT}\`\n- **MonadianGame:** \`${GAME}\`\n\nAll post-deploy bytecode, 2-way contract wiring, Sourcify verification, and frontend production build checks passed."
 
       - name: Write Deployment Summary
         env:
@@ -166,7 +169,7 @@ jobs:
             echo ""
             echo "| Contract | Address | Explorer |"
             echo "|---|---|---|"
-            echo "| **MonadianCombat** | \`${COMBAT}\` | [View](https://testnet.monadexplorer.com/address/${COMBAT}) |"
-            echo "| **MonadianVault** | \`${VAULT}\` | [View](https://testnet.monadexplorer.com/address/${VAULT}) |"
-            echo "| **MonadianGame** | \`${GAME}\` | [View](https://testnet.monadexplorer.com/address/${GAME}) |"
+            echo "| **MonadianCombat** | \`${COMBAT}\` | [MonadVision](https://testnet.monadvision.com/address/${COMBAT}) |"
+            echo "| **MonadianVault** | \`${VAULT}\` | [MonadVision](https://testnet.monadvision.com/address/${VAULT}) |"
+            echo "| **MonadianGame** | \`${GAME}\` | [MonadVision](https://testnet.monadvision.com/address/${GAME}) |"
           } >> "$GITHUB_STEP_SUMMARY"

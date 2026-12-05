@@ -2,8 +2,9 @@
  * Monadian Scoped Ephemeral Session Key & Viem Client Engine (Monad-hardened)
  * - Ephemeral private key disimpan di sessionStorage / memory saja (tidak permanen di localStorage)
  *   dan langsung dihapus saat disconnect().
- * - Membaca konfigurasi & entryFee kanonis langsung dari kontrak (anti URL/QR spoofing).
- * - Estimasi gas ketat (+12% buffer) sesuai aturan billing gas_limit Monad.
+ * - Membaca konfigurasi, tangan deterministik (getHandPieces), state lawan, & Combat Inbox langsung dari Monad RPC.
+ * - Estimasi gas ketat (+12% buffer) untuk kontrak dan explicit gas: 21000n untuk transfer native MON (billing gas_limit Monad).
+ * - Antrean transaksi berurutan (sequential nonce queue) untuk keamanan aturan reserve balance (< 10 MON) Monad.
  * - Menggunakan Pull-Over-Push MonadianVault.claimPrize() nyata dan memverifikasi tx receipt.
  */
 
@@ -24,9 +25,11 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { monadTestnet, CONTRACT_ADDRESSES } from '../abi/config';
 import MonadianGameArtifact from '../abi/MonadianGame.json';
 import MonadianVaultArtifact from '../abi/MonadianVault.json';
+import MonadianCombatArtifact from '../abi/MonadianCombat.json';
 
 const SESSION_KEY_STORAGE = 'monadian_ephemeral_session_key';
 const USER_ADDRESS_STORAGE = 'monadian_user_address';
+const NATIVE_TRANSFER_GAS = 21000n;
 
 export const publicClient = createPublicClient({
   chain: monadTestnet,
@@ -50,6 +53,31 @@ export interface OnChainRoundInfo {
   players: Address[];
   prizePoolWei: bigint;
   prizePoolMon: string;
+}
+
+export interface OnChainPlayerState {
+  board: bigint;
+  mana: number;
+  score: number;
+  handCycle: number;
+  comboStreak: number;
+  usedPiecesMask: number;
+  koBadges: number;
+  lastMoveTimestamp: number;
+  isAlive: boolean;
+  finishRank: number;
+}
+
+export interface OnChainRoundSnapshot {
+  status: number;
+  champion: Address;
+  startTime: number;
+  durationSeconds: number;
+  players: Address[];
+  selfState: OnChainPlayerState;
+  selfHand: { pieces: number[]; used: boolean[] };
+  pendingInbox: bigint;
+  rivalStates: Record<string, OnChainPlayerState>;
 }
 
 // In-memory fallback untuk ephemeral key (hilang otomatis saat tab ditutup)
@@ -89,11 +117,38 @@ function safeSessionRemove(key: string): void {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.removeItem(key);
     }
-    // Bersihkan juga sisa key lama dari localStorage versi sebelumnya
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(key);
     }
   } catch {}
+}
+
+function normalizePlayerState(raw: any): OnChainPlayerState {
+  return {
+    board: BigInt(raw?.board ?? raw?.[0] ?? 0n),
+    mana: Number(raw?.mana ?? raw?.[1] ?? 0),
+    score: Number(raw?.score ?? raw?.[2] ?? 0),
+    handCycle: Number(raw?.handCycle ?? raw?.[3] ?? 0),
+    comboStreak: Number(raw?.comboStreak ?? raw?.[4] ?? 0),
+    usedPiecesMask: Number(raw?.usedPiecesMask ?? raw?.[5] ?? 0),
+    koBadges: Number(raw?.koBadges ?? raw?.[6] ?? 0),
+    lastMoveTimestamp: Number(raw?.lastMoveTimestamp ?? raw?.[7] ?? 0),
+    isAlive: Boolean(raw?.isAlive ?? raw?.[8] ?? false),
+    finishRank: Number(raw?.finishRank ?? raw?.[9] ?? 0),
+  };
+}
+
+/**
+ * Hitung jumlah bit aktif (popcount) pada uint64 board untuk metrik beban papan lawan yang akurat.
+ */
+export function countBoardBits(board: bigint): number {
+  let b = board;
+  let count = 0;
+  while (b > 0n) {
+    count += Number(b & 1n);
+    b >>= 1n;
+  }
+  return count;
 }
 
 /**
@@ -120,9 +175,11 @@ export class SessionKeyManager {
   private sessionAccount: ReturnType<typeof privateKeyToAccount> | null = null;
   private userAddress: Address | null = null;
   private registeredRounds: Set<string> = new Set();
+  // Antrean sekuensial untuk mencegah bentrok nonce & throttle reserve balance (< 10 MON) Monad
+  private sessionTxQueue: Promise<unknown> = Promise.resolve();
+  private inFlightSessionTxCount = 0;
 
   constructor() {
-    // Hapus jejak private key plaintext lama di localStorage jika ada
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(SESSION_KEY_STORAGE);
@@ -136,9 +193,10 @@ export class SessionKeyManager {
     }
   }
 
-  /**
-   * Load atau generate ephemeral private key di sessionStorage/memory (scoped per sesi tab)
-   */
+  public hasPendingSessionTx(): boolean {
+    return this.inFlightSessionTxCount > 0;
+  }
+
   public loadOrCreateSessionKey(): SessionKeyState {
     let storedKey = safeSessionGet(SESSION_KEY_STORAGE) as Hex | null;
     if (!storedKey || !/^0x[0-9a-fA-F]{64}$/.test(storedKey)) {
@@ -167,9 +225,6 @@ export class SessionKeyManager {
     return this.userAddress;
   }
 
-  /**
-   * Memutuskan wallet dan langsung menghapus ephemeral session key dari memory & storage
-   */
   public disconnect(): void {
     this.userAddress = null;
     this.sessionAccount = null;
@@ -178,9 +233,6 @@ export class SessionKeyManager {
     safeSessionRemove(SESSION_KEY_STORAGE);
   }
 
-  /**
-   * Koneksi Web3 Wallet (MetaMask, Rabby, dll.) dengan timeout 8 detik
-   */
   public async connectWallet(): Promise<Address> {
     if (typeof window === 'undefined' || !(window as unknown as { ethereum?: unknown }).ethereum) {
       throw new Error('Web3 Wallet tidak terdeteksi. Silakan buka di browser MetaMask Mobile.');
@@ -224,9 +276,6 @@ export class SessionKeyManager {
     return account;
   }
 
-  /**
-   * Beralih atau otomatis menambahkan Monad Testnet (Chain ID 10143) ke Wallet
-   */
   public async switchOrAddMonadChain(): Promise<boolean> {
     if (typeof window === 'undefined' || !(window as unknown as { ethereum?: unknown }).ethereum) {
       return false;
@@ -266,7 +315,7 @@ export class SessionKeyManager {
                 decimals: 18,
               },
               rpcUrls: ['https://testnet-rpc.monad.xyz'],
-              blockExplorerUrls: ['https://testnet.monadexplorer.com'],
+              blockExplorerUrls: ['https://testnet.monadvision.com'],
             },
           ],
         });
@@ -289,10 +338,87 @@ export class SessionKeyManager {
     });
   }
 
+  // --- SESSION KEY GAS TOP-UP & SWEEP (Monad explicit gas: 21000n) ---
+
+  public async getSessionBalance(): Promise<{ wei: bigint; mon: string }> {
+    if (!this.sessionAccount) {
+      this.loadOrCreateSessionKey();
+    }
+    const wei = await publicClient.getBalance({ address: this.sessionAccount!.address });
+    return { wei, mon: formatEther(wei) };
+  }
+
   /**
-   * Membaca konfigurasi ronde & entryFee kanonis langsung dari blockchain Monad.
-   * Mencegah spoofing biaya tiket melalui URL query atau QR Code palsu.
+   * Mengisi saldo gas kecil ke ephemeral session key (explicit gas: 21000n sesuai aturan gas_limit Monad)
    */
+  public async fundSessionKey(amountMon: string = '0.03'): Promise<Hex> {
+    if (!this.sessionAccount) {
+      this.loadOrCreateSessionKey();
+    }
+    const walletClient = await this.getConnectedWalletClient();
+    const value = parseEther(amountMon);
+
+    const hash = await walletClient.sendTransaction({
+      to: this.sessionAccount!.address,
+      value,
+      gas: NATIVE_TRANSFER_GAS,
+    });
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Top-up gas session key gagal di on-chain');
+    }
+    return hash;
+  }
+
+  /**
+   * Menarik sisa gas dari ephemeral session key kembali ke dompet utama (explicit gas: 21000n)
+   */
+  public async sweepSessionKeyGas(): Promise<Hex> {
+    if (!this.sessionAccount) {
+      throw new Error('Session key tidak aktif');
+    }
+    const target = this.getUserAddress();
+    if (!target) {
+      throw new Error('Hubungkan dompet utama terlebih dahulu untuk menerima sisa gas.');
+    }
+
+    const [balance, gasPrice] = await Promise.all([
+      publicClient.getBalance({ address: this.sessionAccount.address }),
+      publicClient.getGasPrice(),
+    ]);
+
+    // Tambah margin tipis 20% pada gasPrice untuk fluktuasi base fee EIP-1559
+    const maxFeePerGas = gasPrice + (gasPrice * 20n) / 100n;
+    const feeReserve = NATIVE_TRANSFER_GAS * maxFeePerGas;
+
+    if (balance <= feeReserve) {
+      throw new Error('Saldo sisa gas terlalu kecil untuk menutup biaya transfer 21.000 gas.');
+    }
+
+    const sendValue = balance - feeReserve;
+    const sessionWalletClient = createWalletClient({
+      account: this.sessionAccount,
+      chain: monadTestnet,
+      transport: http(),
+    });
+
+    const hash = await sessionWalletClient.sendTransaction({
+      to: target,
+      value: sendValue,
+      gas: NATIVE_TRANSFER_GAS,
+      maxFeePerGas,
+    });
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Penarikan sisa gas session key gagal');
+    }
+    return hash;
+  }
+
+  // --- CANONICAL ON-CHAIN READERS ---
+
   public async getRoundOnChainInfo(roundId: bigint): Promise<OnChainRoundInfo> {
     if (roundId <= 0n) {
       throw new Error('ID ronde tidak valid');
@@ -343,9 +469,110 @@ export class SessionKeyManager {
     };
   }
 
+  public async getHandPieces(
+    roundId: bigint,
+    player: Address
+  ): Promise<{ pieces: number[]; used: boolean[] }> {
+    const res = (await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'getHandPieces',
+      args: [roundId, player],
+    })) as readonly [readonly (number | bigint)[], readonly boolean[]];
+
+    return {
+      pieces: Array.from(res[0]).map((n) => Number(n)),
+      used: Array.from(res[1]).map((b) => Boolean(b)),
+    };
+  }
+
+  public async getPlayerStateTyped(roundId: bigint, player: Address): Promise<OnChainPlayerState> {
+    const raw = await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'getPlayerState',
+      args: [roundId, player],
+    });
+    return normalizePlayerState(raw);
+  }
+
+  public async getPendingInbox(roundId: bigint, target: Address): Promise<bigint> {
+    const raw = await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.combat as Address,
+      abi: MonadianCombatArtifact.abi,
+      functionName: 'getPendingInbox',
+      args: [roundId, target],
+    });
+    return BigInt(raw as bigint);
+  }
+
   /**
-   * Membaca saldo hadiah claimable pemain di MonadianVault (Pull-Over-Push)
+   * Membaca snapshot lengkap pertandingan PvP aktif langsung dari kontrak Monad dalam 1 batch RPC
    */
+  public async getRoundLiveSnapshot(
+    roundId: bigint,
+    selfAddress: Address
+  ): Promise<OnChainRoundSnapshot> {
+    const [cfgRaw, statusRaw, championRaw, startTimeRaw, playersRaw, selfStateRaw, selfHand, pendingInbox] =
+      await Promise.all([
+        publicClient.readContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'roundConfigs',
+          args: [roundId],
+        }) as Promise<readonly [bigint, number, number, boolean, boolean, Address]>,
+        publicClient.readContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'roundStatuses',
+          args: [roundId],
+        }) as Promise<number>,
+        publicClient.readContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'champions',
+          args: [roundId],
+        }) as Promise<Address>,
+        publicClient.readContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'roundStartTimes',
+          args: [roundId],
+        }) as Promise<number | bigint>,
+        publicClient.readContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'getRoundPlayers',
+          args: [roundId],
+        }) as Promise<Address[]>,
+        this.getPlayerStateTyped(roundId, selfAddress),
+        this.getHandPieces(roundId, selfAddress),
+        this.getPendingInbox(roundId, selfAddress),
+      ]);
+
+    const rivalAddresses = playersRaw.filter((a) => a.toLowerCase() !== selfAddress.toLowerCase());
+    const rivalEntries = await Promise.all(
+      rivalAddresses.map(async (addr) => [addr, await this.getPlayerStateTyped(roundId, addr)] as const)
+    );
+
+    const rivalStates: Record<string, OnChainPlayerState> = {};
+    for (const [addr, st] of rivalEntries) {
+      rivalStates[addr.toLowerCase()] = st;
+    }
+
+    return {
+      status: Number(statusRaw),
+      champion: championRaw,
+      startTime: Number(startTimeRaw),
+      durationSeconds: Number(cfgRaw[2]),
+      players: playersRaw,
+      selfState: selfStateRaw,
+      selfHand,
+      pendingInbox,
+      rivalStates,
+    };
+  }
+
   public async getClaimableBalance(player?: Address): Promise<bigint> {
     const addr = player || this.getUserAddress();
     if (!addr) return 0n;
@@ -358,9 +585,8 @@ export class SessionKeyManager {
     return BigInt(val as bigint);
   }
 
-  /**
-   * Membuat ronde turnamen baru di Monad dan mem-parsing roundId asli dari event RoundCreated
-   */
+  // --- ROUND LIFECYCLE TRANSACTIONS ---
+
   public async createRound(
     entryFeeMon: string = '0.05',
     maxPlayers: number = 2,
@@ -414,9 +640,6 @@ export class SessionKeyManager {
     return { hash, roundId: parsedRoundId };
   }
 
-  /**
-   * Menyetor sponsor bounty ke MonadianVault untuk roundId yang sah
-   */
   public async depositSponsorBounty(roundId: bigint, amountMon: string): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
@@ -447,10 +670,6 @@ export class SessionKeyManager {
     return hash;
   }
 
-  /**
-   * Bergabung ke ronde dengan membaca entryFee kanonis langsung dari on-chain
-   * dan sekaligus mendaftarkan scoped session key dalam 1 transaksi.
-   */
   public async joinRound(roundId: bigint): Promise<{ hash: Hex; roundInfo: OnChainRoundInfo }> {
     const roundInfo = await this.getRoundOnChainInfo(roundId);
     if (roundInfo.status !== 1) {
@@ -492,9 +711,6 @@ export class SessionKeyManager {
     return { hash, roundInfo };
   }
 
-  /**
-   * Memulai ronde secara resmi oleh creator (atau setelah MATCHMAKING_TIMEOUT)
-   */
   public async startRound(roundId: bigint): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
@@ -522,9 +738,88 @@ export class SessionKeyManager {
     return hash;
   }
 
-  /**
-   * Klaim hadiah juara / refund secara Pull-Over-Push dari MonadianVault.claimPrize()
-   */
+  public async cancelRound(roundId: bigint): Promise<Hex> {
+    if (roundId <= 0n) throw new Error('ID ronde tidak valid');
+    const walletClient = await this.getConnectedWalletClient();
+
+    const gas = await estimateTightGas({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'cancelRound',
+      args: [roundId],
+      account: this.userAddress!,
+    });
+
+    const hash = await walletClient.writeContract({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'cancelRound',
+      args: [roundId],
+      ...(gas ? { gas } : {}),
+    });
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Transaksi cancelRound gagal di on-chain');
+    }
+    return hash;
+  }
+
+  public async claimTimeout(roundId: bigint, target: Address): Promise<Hex> {
+    if (roundId <= 0n) throw new Error('ID ronde tidak valid');
+    if (!isAddress(target) || target === zeroAddress) throw new Error('Alamat target tidak valid');
+    const walletClient = await this.getConnectedWalletClient();
+
+    const gas = await estimateTightGas({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'claimTimeout',
+      args: [roundId, target],
+      account: this.userAddress!,
+    });
+
+    const hash = await walletClient.writeContract({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'claimTimeout',
+      args: [roundId, target],
+      ...(gas ? { gas } : {}),
+    });
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Transaksi claimTimeout gagal di on-chain');
+    }
+    return hash;
+  }
+
+  public async endRoundByTimer(roundId: bigint): Promise<Hex> {
+    if (roundId <= 0n) throw new Error('ID ronde tidak valid');
+    const walletClient = await this.getConnectedWalletClient();
+
+    const gas = await estimateTightGas({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'endRoundByTimer',
+      args: [roundId],
+      account: this.userAddress!,
+    });
+
+    const hash = await walletClient.writeContract({
+      address: CONTRACT_ADDRESSES.game as Address,
+      abi: MonadianGameArtifact.abi,
+      functionName: 'endRoundByTimer',
+      args: [roundId],
+      ...(gas ? { gas } : {}),
+    });
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Transaksi endRoundByTimer gagal di on-chain');
+    }
+    return hash;
+  }
+
   public async claimPrize(): Promise<Hex> {
     const walletClient = await this.getConnectedWalletClient();
     const pendingWei = await this.getClaimableBalance(this.userAddress!);
@@ -556,9 +851,17 @@ export class SessionKeyManager {
     return hash;
   }
 
-  /**
-   * Mengeksekusi penempatan balok on-chain via Scoped Session Key terotorisasi (0 MetaMask popup)
-   */
+  // --- SEQUENTIAL SCOPED SESSION KEY GAMEPLAY TRANSACTIONS (0-POPUP) ---
+
+  private enqueueSessionTx<T>(task: () => Promise<T>): Promise<T> {
+    this.inFlightSessionTxCount += 1;
+    const next = this.sessionTxQueue.then(task, task);
+    this.sessionTxQueue = next.catch(() => {});
+    return next.finally(() => {
+      this.inFlightSessionTxCount = Math.max(0, this.inFlightSessionTxCount - 1);
+    });
+  }
+
   public async makeMove(
     roundId: bigint,
     pieceSlot: number,
@@ -573,37 +876,40 @@ export class SessionKeyManager {
       throw new Error('Session key belum diotorisasi untuk ronde ini');
     }
 
-    const balance = await publicClient.getBalance({ address: this.sessionAccount.address });
-    if (balance === 0n) {
-      throw new Error('Saldo gas session key 0 MON — butuh gas kecil untuk mengirim langkah 0-popup');
-    }
+    return this.enqueueSessionTx(async () => {
+      const balance = await publicClient.getBalance({ address: this.sessionAccount!.address });
+      if (balance === 0n) {
+        throw new Error('Saldo gas session key 0 MON — isi gas tipis (0.03 MON) di lobi untuk 0-popup');
+      }
 
-    const sessionWalletClient = createWalletClient({
-      account: this.sessionAccount,
-      chain: monadTestnet,
-      transport: http(),
-    });
+      const sessionWalletClient = createWalletClient({
+        account: this.sessionAccount!,
+        chain: monadTestnet,
+        transport: http(),
+      });
 
-    const gas = await estimateTightGas({
-      address: CONTRACT_ADDRESSES.game as Address,
-      abi: MonadianGameArtifact.abi,
-      functionName: 'makeMove',
-      args: [roundId, pieceSlot, x, y],
-      account: this.sessionAccount.address,
-    });
+      const gas = await estimateTightGas({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'makeMove',
+        args: [roundId, pieceSlot, x, y],
+        account: this.sessionAccount!.address,
+      });
 
-    return sessionWalletClient.writeContract({
-      address: CONTRACT_ADDRESSES.game as Address,
-      abi: MonadianGameArtifact.abi,
-      functionName: 'makeMove',
-      args: [roundId, pieceSlot, x, y],
-      ...(gas ? { gas } : {}),
+      const hash = await sessionWalletClient.writeContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'makeMove',
+        args: [roundId, pieceSlot, x, y],
+        ...(gas ? { gas } : {}),
+      });
+
+      // Tunggu konfirmasi 1 blok Monad (~0.3s) agar nonce berikutnya tidak bentrok aturan reserve balance
+      await publicClient.waitForTransactionReceipt({ hash });
+      return hash;
     });
   }
 
-  /**
-   * Menembakkan sabotase senjata on-chain via Scoped Session Key ke alamat lawan valid
-   */
   public async fireSabotage(
     roundId: bigint,
     target: Address,
@@ -620,37 +926,39 @@ export class SessionKeyManager {
       throw new Error('Session key belum diotorisasi untuk ronde ini');
     }
 
-    const balance = await publicClient.getBalance({ address: this.sessionAccount.address });
-    if (balance === 0n) {
-      throw new Error('Saldo gas session key 0 MON');
-    }
+    return this.enqueueSessionTx(async () => {
+      const balance = await publicClient.getBalance({ address: this.sessionAccount!.address });
+      if (balance === 0n) {
+        throw new Error('Saldo gas session key 0 MON');
+      }
 
-    const sessionWalletClient = createWalletClient({
-      account: this.sessionAccount,
-      chain: monadTestnet,
-      transport: http(),
-    });
+      const sessionWalletClient = createWalletClient({
+        account: this.sessionAccount!,
+        chain: monadTestnet,
+        transport: http(),
+      });
 
-    const gas = await estimateTightGas({
-      address: CONTRACT_ADDRESSES.game as Address,
-      abi: MonadianGameArtifact.abi,
-      functionName: 'fireSabotage',
-      args: [roundId, target, targetBitPosition],
-      account: this.sessionAccount.address,
-    });
+      const gas = await estimateTightGas({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'fireSabotage',
+        args: [roundId, target, targetBitPosition],
+        account: this.sessionAccount!.address,
+      });
 
-    return sessionWalletClient.writeContract({
-      address: CONTRACT_ADDRESSES.game as Address,
-      abi: MonadianGameArtifact.abi,
-      functionName: 'fireSabotage',
-      args: [roundId, target, targetBitPosition],
-      ...(gas ? { gas } : {}),
+      const hash = await sessionWalletClient.writeContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'fireSabotage',
+        args: [roundId, target, targetBitPosition],
+        ...(gas ? { gas } : {}),
+      });
+
+      await publicClient.waitForTransactionReceipt({ hash });
+      return hash;
     });
   }
 
-  /**
-   * Membaca status state pemain on-chain
-   */
   public async getPlayerState(roundId: bigint, player: Address) {
     return publicClient.readContract({
       address: CONTRACT_ADDRESSES.game as Address,

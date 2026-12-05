@@ -24,6 +24,8 @@ export interface OpponentState {
   isAlive: boolean;
   sabotaged: boolean;
   mana: number;
+  score?: number;
+  lastMoveTimestamp?: number; // Unix seconds dari on-chain PlayerState
   lastAttackTime: number;
 }
 

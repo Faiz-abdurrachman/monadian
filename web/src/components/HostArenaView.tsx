@@ -20,6 +20,12 @@ interface HostArenaViewProps {
   joinedPlayers: string[];
   onStartGame: () => void;
   onBackToLobby: () => void;
+  isOnChainRound?: boolean;
+  sessionBalanceMon?: string;
+  isFundingSession?: boolean;
+  onFundSessionKey?: () => void;
+  isCancelling?: boolean;
+  onCancelRound?: () => void;
 }
 
 export const HostArenaView: React.FC<HostArenaViewProps> = ({
@@ -27,6 +33,12 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
   joinedPlayers,
   onStartGame,
   onBackToLobby,
+  isOnChainRound = false,
+  sessionBalanceMon = '0',
+  isFundingSession = false,
+  onFundSessionKey,
+  isCancelling = false,
+  onCancelRound,
 }) => {
   const { language } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -83,6 +95,9 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
     sounds.playPickup();
     onStartGame();
   };
+
+  const sessionGasNum = Number(sessionBalanceMon || '0');
+  const isSessionFunded = sessionGasNum >= 0.005;
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col justify-between items-center text-center select-none font-quicksand bg-gradient-to-b from-[#FFF5F7] via-[#FFF0F4] to-[#FFE4EC] text-[#241022] p-3 sm:p-5 overflow-y-auto scrollbar-none relative z-10">
@@ -154,6 +169,30 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
         </button>
       </div>
 
+      {/* 3B. SCOPED SESSION KEY GAS PILL (Monad 0-Popup Top-Up, explicit 21k gas) */}
+      {isOnChainRound && onFundSessionKey && (
+        <div className="w-full max-w-[365px] flex items-center justify-between gap-2 px-3.5 py-2 my-1 rounded-[20px] bg-white border border-[#FFD8E3] shadow-xs text-left">
+          <div className="leading-tight">
+            <span className="text-[10px] font-comfortaa font-extrabold text-[#795B6B] block">
+              ⚡ {language === 'id' ? 'Gas Session Key (0-Popup)' : '0-Popup Session Gas'}
+            </span>
+            <span className={`text-[11px] font-comfortaa font-bold ${isSessionFunded ? 'text-emerald-600' : 'text-amber-600'}`}>
+              {sessionGasNum.toFixed(4)} MON {isSessionFunded ? '• Siap' : '• Butuh Gas'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onFundSessionKey}
+            disabled={isFundingSession}
+            className="px-3 py-1.5 rounded-full bg-[#FFEBF1] hover:bg-pink-100 border border-[#FCD2DF] text-[10px] font-comfortaa font-extrabold text-[#D81B60] cursor-pointer active:scale-95 disabled:opacity-60"
+          >
+            {isFundingSession
+              ? (language === 'id' ? 'MENGISI...' : 'FUNDING...')
+              : (language === 'id' ? '+ ISI 0.03 MON' : '+ FUND 0.03 MON')}
+          </button>
+        </div>
+      )}
+
       {/* 4. CONTENDERS DOCK (Clean Rounded-Full Avatar Strip - 100% Real PvP) */}
       <div className="w-full max-w-[365px] flex flex-col gap-1.5 flex-shrink-0 text-left my-1.5 p-3.5 rounded-[30px] bg-white border-2 border-[#FFD8E3] shadow-xs">
         <div className="flex items-center justify-between text-xs font-comfortaa font-bold text-[#241022] px-1">
@@ -194,8 +233,8 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
         </div>
       </div>
 
-      {/* 5. PRIMARY CTA START BUTTON (Juicy 3D Coral Button Matching Figma) */}
-      <div className="w-full max-w-[365px] flex-shrink-0 pt-1 pb-1">
+      {/* 5. PRIMARY CTA START BUTTON + CANCEL & REFUND BUTTON */}
+      <div className="w-full max-w-[365px] flex-shrink-0 pt-1 pb-1 flex flex-col gap-2">
         <button
           type="button"
           onClick={handleStart}
@@ -208,6 +247,19 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
               : `START BATTLE (${joinedPlayers.length > 1 ? `${joinedPlayers.length}P REAL PVP` : '1V1 PVP'})`}
           </span>
         </button>
+
+        {isOnChainRound && onCancelRound && (
+          <button
+            type="button"
+            onClick={onCancelRound}
+            disabled={isCancelling}
+            className="w-full py-2 rounded-full bg-white hover:bg-rose-50 border border-rose-200 text-[11px] font-comfortaa font-bold text-rose-600 cursor-pointer active:scale-98 disabled:opacity-60"
+          >
+            {isCancelling
+              ? (language === 'id' ? 'MEMBATALKAN RONDE...' : 'CANCELLING ROUND...')
+              : (language === 'id' ? 'Batalkan Arena & Refund 100% MON' : 'Cancel Arena & 100% MON Refund')}
+          </button>
+        )}
       </div>
     </div>
   );
