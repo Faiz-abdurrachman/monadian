@@ -20,6 +20,8 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
     uint32 public constant AFK_TIMEOUT = 8 seconds;
     uint32 public constant MATCHMAKING_TIMEOUT = 10 minutes;
     uint32 public constant GLITCH_STONE_COST = 30;
+    uint32 public constant TOXIC_HAND_COST = 60;
+    uint32 public constant FROST_LOCK_COST = 100;
     uint8 public constant MAX_COMBO_STREAK = 25;
     uint64 public constant MAX_SESSION_TTL = 1 hours;
 
@@ -40,7 +42,10 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
     // roundId => player => PlayerState (Storage Terisolasi 100% Monad Parallel)
     mapping(uint256 => mapping(address => PlayerState)) public playerStates;
 
-    // roundId => sessionKey => SessionAuth (izin terbatas HANYA untuk makeMove & fireSabotage)
+    // roundId => player => bitmask 3-bit slot tangan yang dikutuk Toxic Hand (SQR_3X3)
+    mapping(uint256 => mapping(address => uint8)) public playerToxicSlotMask;
+
+    // roundId => sessionKey => SessionAuth (izin terbatas HANYA untuk makeMove & fireSabotage/fireWeapon)
     mapping(uint256 => mapping(address => SessionAuth)) public roundSessionKeys;
 
     // Podium ranks per round
@@ -238,6 +243,131 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
     }
 
     /**
+     * @dev Menghitung bitmask 3-bit slot tangan yang terkena kutukan Toxic Hand (SQR_3X3) secara deterministik.
+     *      Dipakai identik oleh makeMove() dan getHandPieces() agar tampilan UI & eksekusi on-chain 1:1.
+     */
+    function _computeEffectiveToxicMask(
+        uint8 usedMask,
+        uint8 storedToxicMask,
+        uint8 pendingToxicCharges
+    ) internal pure returns (uint8 mask) {
+        mask = storedToxicMask & (~usedMask & 0x07);
+        uint8 remaining = pendingToxicCharges;
+        for (uint8 i = 0; i < 3 && remaining > 0; i++) {
+            uint8 slotBit = uint8(uint256(1) << i);
+            if ((usedMask & slotBit) == 0 && (mask & slotBit) == 0) {
+                mask |= slotBit;
+                remaining--;
+            }
+        }
+    }
+
+    /**
+     * @dev Menghitung dan menghapus baris & kolom 8x8 yang penuh secara simultan.
+     */
+    function _applyLineClears(uint64 boardVal) internal pure returns (uint64 clearedBoard, uint8 linesCleared) {
+        uint64 clearMask = 0;
+        for (uint8 r = 0; r < 8; r++) {
+            uint64 rMask = ROW_MASK << (r * 8);
+            if ((boardVal & rMask) == rMask) {
+                clearMask |= rMask;
+                linesCleared++;
+            }
+        }
+        for (uint8 c = 0; c < 8; c++) {
+            uint64 cMask = COL_MASK << c;
+            if ((boardVal & cMask) == cMask) {
+                clearMask |= cMask;
+                linesCleared++;
+            }
+        }
+        clearedBoard = boardVal & ~clearMask;
+    }
+
+    function _applyScoringAndMana(
+        uint256 roundId,
+        address actor,
+        PlayerState storage state,
+        uint8 linesCleared,
+        bool incomingFrost
+    ) internal {
+        // Frost Lock membekukan comboStreak sebelum perhitungan kombo & memangkas 50% mana langkah ini
+        if (incomingFrost) {
+            state.comboStreak = 0;
+        }
+
+        if (linesCleared > 0) {
+            if (state.comboStreak < MAX_COMBO_STREAK) {
+                state.comboStreak += 1;
+            }
+            uint32 baseMana = linesCleared == 1 ? 10 : (linesCleared == 2 ? 25 : (linesCleared == 3 ? 50 : 80));
+            uint32 earnedMana = (baseMana * (10 + (uint32(state.comboStreak) * 5))) / 10;
+            if (incomingFrost) {
+                earnedMana = earnedMana / 2;
+            }
+            state.mana += earnedMana;
+            state.score += uint32(linesCleared) * 10 * uint32(state.comboStreak);
+            emit ComboScored(roundId, actor, state.comboStreak, earnedMana);
+        } else {
+            state.comboStreak = 0;
+            state.score += 5;
+        }
+    }
+
+    function _executeMoveBody(
+        uint256 roundId,
+        address actor,
+        uint8 pieceSlot,
+        uint8 x,
+        uint8 y
+    ) internal {
+        PlayerState storage state = playerStates[roundId][actor];
+        uint64 boardWithSabotage;
+        uint8 effectiveToxicMask;
+        bool incomingFrost;
+        {
+            (uint64 incomingSabotage, uint8 incomingToxic, bool frostActive) = COMBAT_MODULE.consumeFullInbox(
+                roundId,
+                actor
+            );
+            boardWithSabotage = state.board | incomingSabotage;
+            effectiveToxicMask = _computeEffectiveToxicMask(
+                state.usedPiecesMask,
+                playerToxicSlotMask[roundId][actor],
+                incomingToxic
+            );
+            incomingFrost = frostActive;
+        }
+
+        uint64 pieceMask = MonadianPieces.getMaskAt(
+            ((effectiveToxicMask >> pieceSlot) & 1) != 0
+                ? MonadianPieces.SQR_3X3
+                : MonadianPieces.getDeterministicPiece(roundSeeds[roundId], actor, state.handCycle, pieceSlot),
+            x,
+            y
+        );
+        require((boardWithSabotage & pieceMask) == 0, "Move Invalid: Collision Detected");
+        (uint64 currentBoard, uint8 linesCleared) = _applyLineClears(boardWithSabotage | pieceMask);
+
+        _applyScoringAndMana(roundId, actor, state, linesCleared, incomingFrost);
+
+        uint8 slotBit = uint8(uint256(1) << pieceSlot);
+        state.usedPiecesMask |= slotBit;
+        if (state.usedPiecesMask == 7) {
+            state.usedPiecesMask = 0;
+            state.handCycle += 1;
+            playerToxicSlotMask[roundId][actor] = 0;
+        } else {
+            playerToxicSlotMask[roundId][actor] = effectiveToxicMask & ~slotBit;
+        }
+
+        state.board = currentBoard;
+        state.lastMoveTimestamp = uint32(block.timestamp);
+
+        emit PiecePlaced(roundId, actor, currentBoard, linesCleared);
+    }
+
+    /**
      * @notice Mengeksekusi penempatan balok secara bitwise di atas grid 8x8.
      * @dev Dapat dipanggil oleh pemain langsung atau session key terotorisasi untuk ronde ini.
      */
@@ -259,86 +389,41 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
         require(pieceSlot < 3, "Invalid pieceSlot");
         require(((state.usedPiecesMask >> pieceSlot) & 1) == 0, "Piece slot already used");
 
-        // 1. Konsumsi sabotase yang masuk dari Combat Inbox (milik sendiri)
-        uint64 incomingSabotage = COMBAT_MODULE.consumeInbox(roundId, actor);
-        uint64 boardWithSabotage = state.board | incomingSabotage;
-
-        // 2. Ambil ID balok deterministik dan masker bitwise pada (x, y)
-        uint8 pieceId = MonadianPieces.getDeterministicPiece(
-            roundSeeds[roundId],
-            actor,
-            state.handCycle,
-            pieceSlot
-        );
-        uint64 pieceMask = MonadianPieces.getMaskAt(pieceId, x, y);
-
-        // 3. Validasi Tabrakan Bitwise (Hanya 1 operasi AND + ISZERO)
-        require((boardWithSabotage & pieceMask) == 0, "Move Invalid: Collision Detected");
-
-        // 4. Pasang Balok (Hanya 1 operasi OR)
-        uint64 currentBoard = boardWithSabotage | pieceMask;
-
-        // 5. Periksa dan Ledakkan Garis (Row & Column Clearance Simultan)
-        uint8 linesCleared = 0;
-        uint64 clearMask = 0;
-
-        // Cek 8 Baris
-        for (uint8 r = 0; r < 8; r++) {
-            uint64 rMask = ROW_MASK << (r * 8);
-            if ((currentBoard & rMask) == rMask) {
-                clearMask |= rMask;
-                linesCleared++;
-            }
-        }
-
-        // Cek 8 Kolom
-        for (uint8 c = 0; c < 8; c++) {
-            uint64 cMask = COL_MASK << c;
-            if ((currentBoard & cMask) == cMask) {
-                clearMask |= cMask;
-                linesCleared++;
-            }
-        }
-
-        // Hapus seluruh baris dan kolom yang penuh secara simultan
-        currentBoard &= ~clearMask;
-
-        // 6. Perhitungan Kombo & Distribusi Mana (aman dari overflow uint8/uint16)
-        if (linesCleared > 0) {
-            if (state.comboStreak < MAX_COMBO_STREAK) {
-                state.comboStreak += 1;
-            }
-            uint32 baseMana = linesCleared == 1 ? 10 : (linesCleared == 2 ? 25 : (linesCleared == 3 ? 50 : 80));
-            uint32 earnedMana = (baseMana * (10 + (uint32(state.comboStreak) * 5))) / 10;
-            state.mana += earnedMana;
-            state.score += uint32(linesCleared) * 10 * uint32(state.comboStreak);
-            emit ComboScored(roundId, actor, state.comboStreak, earnedMana);
-        } else {
-            state.comboStreak = 0;
-            state.score += 5;
-        }
-
-        // 7. Perbarui Balok Tangan (Hand Cycle)
-        state.usedPiecesMask |= uint8(uint256(1) << pieceSlot);
-        if (state.usedPiecesMask == 7) {
-            state.usedPiecesMask = 0;
-            state.handCycle += 1;
-        }
-
-        state.board = currentBoard;
-        state.lastMoveTimestamp = uint32(block.timestamp);
-
-        emit PiecePlaced(roundId, actor, currentBoard, linesCleared);
+        _executeMoveBody(roundId, actor, pieceSlot, x, y);
     }
 
     /**
-     * @notice Menembakkan Glitch Stone sabotase ke pemain lawan.
+     * @notice Menembakkan Glitch Stone (30 Mana) ke pemain lawan (kompatibilitas mundur).
      */
     function fireSabotage(
         uint256 roundId,
         address target,
         uint8 targetBitPosition
     ) external override nonReentrant {
+        _executeWeapon(roundId, target, AttackType.GLITCH_STONE, targetBitPosition);
+    }
+
+    /**
+     * @notice Menembakkan senjata Multi-Weapon ke pemain lawan:
+     *         - GLITCH_STONE (30 Mana): 1 batu pada targetBitPosition.
+     *         - TOXIC_HAND   (60 Mana): mengutuk 1 slot tangan kosong lawan menjadi Square 3x3 (SQR_3X3).
+     *         - FROST_LOCK  (100 Mana): menanam klaster 3 batu Frost + reset combo & pangkas 50% mana giliran berikutnya.
+     */
+    function fireWeapon(
+        uint256 roundId,
+        address target,
+        AttackType weapon,
+        uint8 targetBitPosition
+    ) external override nonReentrant {
+        _executeWeapon(roundId, target, weapon, targetBitPosition);
+    }
+
+    function _executeWeapon(
+        uint256 roundId,
+        address target,
+        AttackType weapon,
+        uint8 targetBitPosition
+    ) internal {
         require(roundStatuses[roundId] == RoundStatus.ACTIVE, "Round not active");
         require(roundConfigs[roundId].weaponsEnabled, "Weapons disabled in Zen mode");
         require(
@@ -346,22 +431,26 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
             "Round duration expired"
         );
 
+        uint32 manaCost = weapon == AttackType.GLITCH_STONE
+            ? GLITCH_STONE_COST
+            : (weapon == AttackType.TOXIC_HAND ? TOXIC_HAND_COST : FROST_LOCK_COST);
+
         address actor = _resolveActor(roundId);
         PlayerState storage attackerState = playerStates[roundId][actor];
         require(attackerState.isAlive, "Attacker eliminated");
-        require(attackerState.mana >= GLITCH_STONE_COST, "Insufficient mana");
+        require(attackerState.mana >= manaCost, "Insufficient mana");
         require(target != actor, "Cannot attack self");
 
         PlayerState storage targetState = playerStates[roundId][target];
         require(targetState.isAlive, "Target already eliminated");
 
-        attackerState.mana -= GLITCH_STONE_COST;
+        attackerState.mana -= manaCost;
 
         COMBAT_MODULE.fireWeapon(
             roundId,
             actor,
             target,
-            AttackType.GLITCH_STONE,
+            weapon,
             targetBitPosition
         );
     }
@@ -526,9 +615,17 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
     {
         PlayerState memory state = playerStates[roundId][player];
         bytes32 seed = roundSeeds[roundId];
+        uint8 pendingToxic = COMBAT_MODULE.getPendingToxicCharges(roundId, player);
+        uint8 effectiveToxicMask = _computeEffectiveToxicMask(
+            state.usedPiecesMask,
+            playerToxicSlotMask[roundId][player],
+            pendingToxic
+        );
 
         for (uint8 i = 0; i < 3; i++) {
-            pieces[i] = MonadianPieces.getDeterministicPiece(seed, player, state.handCycle, i);
+            pieces[i] = ((effectiveToxicMask >> i) & 1) != 0
+                ? MonadianPieces.SQR_3X3
+                : MonadianPieces.getDeterministicPiece(seed, player, state.handCycle, i);
             used[i] = ((state.usedPiecesMask >> i) & 1) != 0;
         }
     }

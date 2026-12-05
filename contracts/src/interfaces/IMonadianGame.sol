@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {PlayerState, RoundConfig} from "../Structs.sol";
+import {AttackType, PlayerState, RoundConfig} from "../Structs.sol";
 
 interface IMonadianGame {
     event RoundCreated(uint256 indexed roundId, address indexed creator, uint16 maxPlayers, uint256 entryFee);
@@ -23,6 +23,7 @@ interface IMonadianGame {
 
     function makeMove(uint256 roundId, uint8 pieceSlot, uint8 x, uint8 y) external;
     function fireSabotage(uint256 roundId, address target, uint8 targetBitPosition) external;
+    function fireWeapon(uint256 roundId, address target, AttackType weapon, uint8 targetBitPosition) external;
     function claimTimeout(uint256 roundId, address target) external;
     function endRoundByTimer(uint256 roundId) external;
 

@@ -22,5 +22,16 @@ interface IMonadianCombat {
 
     function consumeInbox(uint256 roundId, address player) external returns (uint64 stones);
 
+    function consumeFullInbox(uint256 roundId, address player)
+        external
+        returns (uint64 stones, uint8 toxicCharges, bool frostActive);
+
     function getPendingInbox(uint256 roundId, address target) external view returns (uint64);
+
+    function getPendingToxicCharges(uint256 roundId, address target) external view returns (uint8);
+
+    function getInboxStatus(uint256 roundId, address target)
+        external
+        view
+        returns (uint64 stones, uint8 toxicCharges, bool frostActive);
 }

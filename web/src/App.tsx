@@ -34,7 +34,7 @@ import {
   findBestPlacement,
 } from './engine/bitwise';
 import { sounds } from './engine/audio';
-import { sessionEngine, countBoardBits } from './engine/sessionKey';
+import { sessionEngine, countBoardBits, AttackTypeCode, type AttackTypeValue } from './engine/sessionKey';
 import { Pause, Music } from 'lucide-react';
 import { useLanguage } from './locales/LanguageContext';
 
@@ -188,7 +188,12 @@ export function App() {
   const [isCancellingRound, setIsCancellingRound] = useState<boolean>(false);
   const [isFinalizingOnChain, setIsFinalizingOnChain] = useState<boolean>(false);
   const [onChainTimestamp, setOnChainTimestamp] = useState<number>(0);
+  const [sponsorRefundInfo, setSponsorRefundInfo] = useState<{ roundId: string; amountMon: string } | null>(null);
+  const [isClaimingSponsorRefund, setIsClaimingSponsorRefund] = useState<boolean>(false);
+  const [isFrostLocked, setIsFrostLocked] = useState<boolean>(false);
   const lastInboxMaskRef = useRef<bigint>(0n);
+  const lastToxicCountRef = useRef<number>(0);
+  const lastFrostActiveRef = useRef<boolean>(false);
 
   const refreshOnChainBalances = useCallback(async (addrOverride?: string | null) => {
     const targetAddr = (addrOverride ?? userAddress) as Address | null;
@@ -222,6 +227,27 @@ export function App() {
       setTimeout(() => setTxNotice(null), 4000);
     } finally {
       setIsClaimingVault(false);
+    }
+  };
+
+  const handleClaimSponsorRefund = async () => {
+    if (!sponsorRefundInfo) return;
+    setIsClaimingSponsorRefund(true);
+    try {
+      const hash = await sessionEngine.claimSponsorRefund(BigInt(sponsorRefundInfo.roundId));
+      setSponsorRefundInfo(null);
+      await refreshOnChainBalances();
+      setTxNotice(
+        language === 'id'
+          ? `🎁 Refund Bounty Sponsor 100% berhasil ditarik! Tx: ${hash.slice(0, 10)}...`
+          : `🎁 100% Sponsor Bounty refund claimed! Tx: ${hash.slice(0, 10)}...`
+      );
+      setTimeout(() => setTxNotice(null), 5000);
+    } catch (err: any) {
+      setTxNotice(`⚠️ ${err?.shortMessage || err?.message || 'Gagal klaim refund sponsor'}`);
+      setTimeout(() => setTxNotice(null), 4000);
+    } finally {
+      setIsClaimingSponsorRefund(false);
     }
   };
 
@@ -266,16 +292,26 @@ export function App() {
   const handleCancelRound = async () => {
     if (activeRoundId === null) return;
     setIsCancellingRound(true);
+    const cancelledId = activeRoundId;
     try {
-      const hash = await sessionEngine.cancelRound(activeRoundId);
+      const hash = await sessionEngine.cancelRound(cancelledId);
       setActiveRoundId(null);
       setActiveArenaConfig(null);
       setCurrentView('lobby');
       await refreshOnChainBalances();
+
+      // Cek apakah dompet ini menyetor Sponsor Bounty pada ronde yang dibatalkan -> tampilkan tombol Tarik Bounty!
+      const sponsorDep = await sessionEngine
+        .getSponsorDeposit(cancelledId, (userAddress || sessionEngine.getUserAddress()) as Address | undefined)
+        .catch(() => 0n);
+      if (sponsorDep > 0n) {
+        setSponsorRefundInfo({ roundId: cancelledId.toString(), amountMon: formatEther(sponsorDep) });
+      }
+
       setTxNotice(
         language === 'id'
-          ? `✅ Ronde dibatalkan! Refund 100% MON siap diklaim di Lobi | Tx: ${hash.slice(0, 10)}...`
-          : `✅ Round cancelled! 100% MON refund ready to claim in Lobby | Tx: ${hash.slice(0, 10)}...`
+          ? `✅ Ronde #${cancelledId.toString()} dibatalkan! Refund 100% MON siap diklaim di Lobi | Tx: ${hash.slice(0, 10)}...`
+          : `✅ Round #${cancelledId.toString()} cancelled! 100% MON refund ready to claim in Lobby | Tx: ${hash.slice(0, 10)}...`
       );
       setTimeout(() => setTxNotice(null), 5500);
     } catch (err: any) {
@@ -383,6 +419,9 @@ export function App() {
       }));
 
       lastInboxMaskRef.current = 0n;
+      lastToxicCountRef.current = 0;
+      lastFrostActiveRef.current = false;
+      setIsFrostLocked(false);
       setBoard(0n);
       setSabotageMask(0n);
       setCellColors(Array(64).fill(null));
@@ -675,21 +714,60 @@ export function App() {
           setTimeLeft(remaining);
         }
 
-        // 2. Deteksi sabotase masuk nyata dari MonadianCombat.getPendingInbox()
-        if (snap.pendingInbox !== 0n && snap.pendingInbox !== lastInboxMaskRef.current) {
-          lastInboxMaskRef.current = snap.pendingInbox;
+        // 2. Deteksi seluruh serangan Multi-Weapon masuk nyata dari MonadianCombat.getInboxStatus()
+        if (snap.pendingFrostActive && !lastFrostActiveRef.current) {
+          lastFrostActiveRef.current = true;
+          setIsFrostLocked(true);
+          sounds.playSabotage();
+          setIsShaking(true);
+          setTimeout(() => setIsShaking(false), 600);
+          setIsAttackedFlash(true);
+          setTimeout(() => setIsAttackedFlash(false), 600);
+          setSabotageMask((prev) => prev | snap.pendingInbox);
+          setTxNotice(
+            language === 'id'
+              ? '❄️ FROST LOCK MASUK ON-CHAIN! 3 Petak Beku + Kombo Dibekukan & Mana -50%!'
+              : '❄️ INCOMING ON-CHAIN FROST LOCK! 3 Frozen Tiles + Combo Freeze & -50% Mana!'
+          );
+          setTimeout(() => setTxNotice(null), 4200);
+        } else if (!snap.pendingFrostActive) {
+          lastFrostActiveRef.current = false;
+          setIsFrostLocked(false);
+        }
+
+        if (snap.pendingToxicCharges > lastToxicCountRef.current) {
+          lastToxicCountRef.current = snap.pendingToxicCharges;
           sounds.playSabotage();
           setIsShaking(true);
           setTimeout(() => setIsShaking(false), 500);
           setIsAttackedFlash(true);
           setTimeout(() => setIsAttackedFlash(false), 500);
-          setSabotageMask((prev) => prev | snap.pendingInbox);
           setTxNotice(
             language === 'id'
-              ? '🚨 GLITCH STONE MASUK ON-CHAIN! Petak dibekukan & terkunci di papan!'
-              : '🚨 INCOMING ON-CHAIN GLITCH STONE! Tile frozen on your board!'
+              ? '☠️ TOXIC HAND MASUK ON-CHAIN! Slot bidakmu dikutuk jadi Square 3×3!'
+              : '☠️ INCOMING ON-CHAIN TOXIC HAND! Your hand slot was cursed to 3×3 Square!'
           );
-          setTimeout(() => setTxNotice(null), 3500);
+          setTimeout(() => setTxNotice(null), 4000);
+        } else if (snap.pendingToxicCharges < lastToxicCountRef.current) {
+          lastToxicCountRef.current = snap.pendingToxicCharges;
+        }
+
+        if (snap.pendingInbox !== 0n && snap.pendingInbox !== lastInboxMaskRef.current) {
+          lastInboxMaskRef.current = snap.pendingInbox;
+          if (!snap.pendingFrostActive) {
+            sounds.playSabotage();
+            setIsShaking(true);
+            setTimeout(() => setIsShaking(false), 500);
+            setIsAttackedFlash(true);
+            setTimeout(() => setIsAttackedFlash(false), 500);
+            setTxNotice(
+              language === 'id'
+                ? '🚨 GLITCH STONE MASUK ON-CHAIN! Petak dibekukan & terkunci di papan!'
+                : '🚨 INCOMING ON-CHAIN GLITCH STONE! Tile frozen on your board!'
+            );
+            setTimeout(() => setTxNotice(null), 3500);
+          }
+          setSabotageMask((prev) => prev | snap.pendingInbox);
         } else if (snap.pendingInbox === 0n) {
           lastInboxMaskRef.current = 0n;
         }
@@ -938,16 +1016,22 @@ export function App() {
       }
     }
 
-    // 2. Check line clears (1:1 parity rumus MonadianGame.sol saat ronde on-chain aktif)
+    // 2. Check line clears (1:1 parity rumus MonadianGame.sol termasuk efek Frost Lock saat ronde on-chain aktif)
     const isOnChainMatch = isLiveTestnet && activeRoundId !== null;
+    const frostPenalty = isOnChainMatch && isFrostLocked;
+    if (frostPenalty) {
+      setIsFrostLocked(false);
+    }
     const { newBoard, linesCleared, clearedRowIndices, clearedColIndices } = clearLines(placedBoard);
 
     if (linesCleared > 0) {
-      const nextStreak = isOnChainMatch ? Math.min(25, comboStreak + 1) : comboStreak + 1;
+      const baseStreak = frostPenalty ? 0 : comboStreak;
+      const nextStreak = isOnChainMatch ? Math.min(25, baseStreak + 1) : baseStreak + 1;
       setComboStreak(nextStreak);
       setMaxCombo((prev) => Math.max(prev, nextStreak));
 
-      const earnedMana = calculateMana(linesCleared, nextStreak);
+      const rawMana = calculateMana(linesCleared, nextStreak);
+      const earnedMana = frostPenalty ? Math.floor(rawMana / 2) : rawMana;
       setMana((m) => (isOnChainMatch ? m + earnedMana : Math.min(100, m + earnedMana)));
       const scoreGain = isOnChainMatch
         ? linesCleared * 10 * nextStreak
@@ -1210,9 +1294,10 @@ export function App() {
     setActiveBeams((prev) => [...prev, newBeam]);
   };
 
-  // 1-SKILL UNIFIED COMBAT: BLOSSOM STRIKE / GLITCH STONE (30 Mana)
-  const handleSingleAttack = () => {
-    if (mana < 30) return;
+  // MULTI-WEAPON ON-CHAIN COMBAT: GLITCH STONE (30), TOXIC HAND (60), FROST LOCK (100)
+  const handleFireWeapon = (weapon: 'glitch' | 'toxic' | 'frost') => {
+    const manaCost = weapon === 'glitch' ? 30 : weapon === 'toxic' ? 60 : 100;
+    if (mana < manaCost) return;
 
     // Resolve target: selected or first alive opponent
     let target = opponents.find((o) => o.id === selectedTargetId && o.isAlive);
@@ -1231,62 +1316,94 @@ export function App() {
       /^0x[0-9a-fA-F]{40}$/.test(target.walletAddress || '');
 
     if (isOnChainMatch && activeRoundId !== null && target.walletAddress) {
-      // Pilih petak KOSONG pada papan lawan (tidak menimpa balok/inbox lawan & tidak membantu lawan clear baris 7/8!)
-      const smartBit = pickSmartSabotageBit(target.board ?? 0n, target.pendingInbox ?? 0n);
-      if (smartBit === null) {
-        setTxNotice(
-          language === 'id'
-            ? `🎯 Papan ${targetName} sudah 100% penuh! Tunggu 8 detik untuk Klaim AFK Timeout.`
-            : `🎯 ${targetName}'s board is 100% full! Wait 8s to Claim AFK Timeout.`
-        );
-        setTimeout(() => setTxNotice(null), 3500);
-        return;
+      let targetBit = 0;
+      if (weapon !== 'toxic') {
+        const smartBit = pickSmartSabotageBit(target.board ?? 0n, target.pendingInbox ?? 0n);
+        if (smartBit === null) {
+          setTxNotice(
+            language === 'id'
+              ? `🎯 Papan ${targetName} sudah 100% penuh! Tunggu 8 detik untuk Klaim AFK Timeout.`
+              : `🎯 ${targetName}'s board is 100% full! Wait 8s to Claim AFK Timeout.`
+          );
+          setTimeout(() => setTxNotice(null), 3500);
+          return;
+        }
+        targetBit = smartBit;
       }
 
-      const targetCol = smartBit % 8;
-      const targetRow = Math.floor(smartBit / 8);
+      const targetCol = targetBit % 8;
+      const targetRow = Math.floor(targetBit / 8);
+      const weaponCode: AttackTypeValue =
+        weapon === 'glitch'
+          ? AttackTypeCode.GLITCH_STONE
+          : weapon === 'toxic'
+          ? AttackTypeCode.TOXIC_HAND
+          : AttackTypeCode.FROST_LOCK;
+      const beamType: WeaponType = weapon === 'glitch' ? 'blossom' : weapon;
 
-      setMana((m) => Math.max(0, m - 30));
+      setMana((m) => Math.max(0, m - manaCost));
       sounds.playSabotage();
-      triggerLaserBeam('blossom', target.id);
+      triggerLaserBeam(beamType, target.id);
       setSabotageSentCount((c) => c + 1);
 
-      // Tandai visual hit & update optimistik inbox lawan (TANPA +25% palsu dan TANPA fake local win!)
-      setOpponents((prev) =>
-        prev.map((opp) => {
-          if (opp.id !== targetId) return opp;
-          const nextInbox = (opp.pendingInbox ?? 0n) | (1n << BigInt(smartBit));
-          const nextEffective = (opp.board ?? 0n) | nextInbox;
-          return {
-            ...opp,
-            pendingInbox: nextInbox,
-            boardFillPercent: Math.min(100, Math.round((countBoardBits(nextEffective) / 64) * 100)),
-            sabotaged: true,
-          };
-        })
-      );
+      // Update optimistik inbox lawan (1:1 dengan MonadianCombat.fireWeapon — TANPA +25% palsu & TANPA fake win!)
+      if (weapon !== 'toxic') {
+        let addedMask = 1n << BigInt(targetBit);
+        if (weapon === 'frost') {
+          const x = targetBit & 7;
+          const rowBase = targetBit & 0x38;
+          const b1 = x < 7 ? targetBit + 1 : targetBit - 1;
+          const b2 = rowBase < 56 ? targetBit + 8 : targetBit - 8;
+          addedMask |= (1n << BigInt(b1)) | (1n << BigInt(b2));
+        }
+        setOpponents((prev) =>
+          prev.map((opp) => {
+            if (opp.id !== targetId) return opp;
+            const nextInbox = (opp.pendingInbox ?? 0n) | addedMask;
+            const nextEffective = (opp.board ?? 0n) | nextInbox;
+            return {
+              ...opp,
+              pendingInbox: nextInbox,
+              boardFillPercent: Math.min(100, Math.round((countBoardBits(nextEffective) / 64) * 100)),
+              sabotaged: true,
+            };
+          })
+        );
+      } else {
+        setOpponents((prev) =>
+          prev.map((opp) => (opp.id === targetId ? { ...opp, sabotaged: true } : opp))
+        );
+      }
 
-      setTxNotice(
-        language === 'id'
-          ? `🌸 GLITCH STONE ditembakkan ke petak (${targetCol},${targetRow}) papan ${targetName} via Monad!`
-          : `🌸 GLITCH STONE fired to tile (${targetCol},${targetRow}) on ${targetName}'s board via Monad!`
-      );
-      setTimeout(() => setTxNotice(null), 3200);
+      const noticeMsg =
+        weapon === 'glitch'
+          ? language === 'id'
+            ? `🌸 GLITCH STONE ditembakkan ke (${targetCol},${targetRow}) papan ${targetName} via Monad!`
+            : `🌸 GLITCH STONE fired to (${targetCol},${targetRow}) on ${targetName}'s board via Monad!`
+          : weapon === 'toxic'
+          ? language === 'id'
+            ? `☠️ TOXIC HAND ditembakkan ke ${targetName}! Slot tangannya dikutuk jadi 3×3!`
+            : `☠️ TOXIC HAND fired at ${targetName}! Cursed rival hand slot to 3×3 Square!`
+          : language === 'id'
+          ? `❄️ FROST LOCK ditembakkan ke (${targetCol},${targetRow}) ${targetName}! 3 Petak Beku + Beku Kombo!`
+          : `❄️ FROST LOCK fired at (${targetCol},${targetRow}) on ${targetName}! 3 Frost Stones + Combo Freeze!`;
+
+      setTxNotice(noticeMsg);
+      setTimeout(() => setTxNotice(null), 3500);
 
       sessionEngine
-        .fireSabotage(activeRoundId, target.walletAddress as Address, smartBit)
+        .fireWeapon(activeRoundId, target.walletAddress as Address, weaponCode, targetBit)
         .then(async () => {
           await refreshOnChainBalances();
         })
         .catch(async (e: any) => {
-          console.warn('Sabotage on-chain error:', e);
+          console.warn('Multi-weapon on-chain error:', e);
           setTxNotice(
             language === 'id'
               ? `⚠️ Tembakan gagal on-chain: ${e?.shortMessage || e?.message || 'Cek mana / gas session key'}`
-              : `⚠️ On-chain strike failed: ${e?.shortMessage || e?.message || 'Check mana / session gas'}`
+              : `⚠️ On-chain weapon failed: ${e?.shortMessage || e?.message || 'Check mana / session gas'}`
           );
           setTimeout(() => setTxNotice(null), 4000);
-          // Kembalikan state mana dari blockchain bila tx sabotase gagal
           if (userAddress) {
             try {
               const st = await sessionEngine.getPlayerStateTyped(activeRoundId, userAddress as Address);
@@ -1297,16 +1414,17 @@ export function App() {
       return;
     }
 
-    // OFFLINE DEMO MODE ONLY: arcade +25% pressure & local Victory Royale
-    setMana((m) => Math.max(0, m - 30));
+    // OFFLINE DEMO MODE ONLY: arcade pressure & local Victory Royale
+    const demoPressure = weapon === 'frost' ? 40 : weapon === 'toxic' ? 30 : 25;
+    setMana((m) => Math.max(0, m - manaCost));
     sounds.playSabotage();
-    triggerLaserBeam('blossom', target.id);
+    triggerLaserBeam(weapon === 'glitch' ? 'blossom' : weapon, target.id);
     setSabotageSentCount((c) => c + 1);
 
     setOpponents((prev) =>
       prev.map((opp) => {
         if (opp.id === targetId) {
-          const newFill = Math.min(100, opp.boardFillPercent + 25);
+          const newFill = Math.min(100, opp.boardFillPercent + demoPressure);
           const isAlive = newFill < 95;
           return {
             ...opp,
@@ -1319,7 +1437,6 @@ export function App() {
       })
     );
 
-    // If rival fills to 95%+ in offline demo, player WINS Victory Royale!
     setTimeout(() => {
       setOpponents((curr) => {
         const tgt = curr.find((o) => o.id === targetId);
@@ -1332,8 +1449,8 @@ export function App() {
 
     setTxNotice(
       language === 'id'
-        ? `🌸 BLOSSOM STRIKE dikirim ke ${targetName}! (+25% beban board demo)`
-        : `🌸 BLOSSOM STRIKE fired to ${targetName}! (+25% demo pressure)`
+        ? `⚡ ${weapon.toUpperCase()} dikirim ke ${targetName}! (+${demoPressure}% beban demo)`
+        : `⚡ ${weapon.toUpperCase()} fired to ${targetName}! (+${demoPressure}% demo pressure)`
     );
     setTimeout(() => setTxNotice(null), 3200);
   };
@@ -1359,6 +1476,7 @@ export function App() {
     setSabotageSentCount(0);
     setPendingAttacks([]);
     setActiveBeams([]);
+    setIsFrostLocked(false);
     setTimeLeft(60);
     setIsGameOver(false);
     setIsWinner(false);
@@ -1392,10 +1510,17 @@ export function App() {
           setTimeout(() => setTxNotice(null), 4000);
         } else if (info.status === 4) {
           hasTransitioned = true;
+          const cancelledId = activeRoundId;
           setActiveRoundId(null);
           setActiveArenaConfig(null);
           setCurrentView('lobby');
           await refreshOnChainBalances();
+          const dep = await sessionEngine
+            .getSponsorDeposit(cancelledId, (userAddress || sessionEngine.getUserAddress()) as Address | undefined)
+            .catch(() => 0n);
+          if (dep > 0n) {
+            setSponsorRefundInfo({ roundId: cancelledId.toString(), amountMon: formatEther(dep) });
+          }
         }
       } catch {}
     };
@@ -1406,9 +1531,9 @@ export function App() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [currentView, activeRoundId, enterOnChainMatch, language, refreshOnChainBalances]);
+  }, [currentView, activeRoundId, enterOnChainMatch, language, refreshOnChainBalances, userAddress]);
 
-  // Tournament Arena Creation & Match Flow
+  // Tournament Arena Creation & Match Flow (Mendukung P2P Buy-In DAN Sponsored Bounty Gratis!)
   const handleCreateArena = async (config: ArenaConfig) => {
     const hostLabel = userAddress
       ? `${userAddress.slice(0, 6)}...${userAddress.slice(-4)}`
@@ -1419,15 +1544,22 @@ export function App() {
     setCurrentView('host');
     setIsCreateArenaOpen(false);
 
-    // Trigger REAL on-chain createRound + host joinRoundWithSession via MetaMask!
+    const isSponsored = config.poolType === 'sponsored';
+    const entryFeeStr = isSponsored ? '0' : config.entryFeeMon || '0.05';
+
+    // Trigger REAL on-chain createRound (+ depositSponsorBounty bila Sponsored) + host joinRoundWithSession via Wallet!
     try {
       setTxNotice(
         language === 'id'
-          ? `Konfirmasi pembuatan arena on-chain (${config.entryFeeMon} MON)...`
-          : `Confirm on-chain arena creation (${config.entryFeeMon} MON)...`
+          ? isSponsored
+            ? `Konfirmasi pembuatan arena Sponsor Gratis (Pot ${config.sponsorPotMon} MON)...`
+            : `Konfirmasi pembuatan arena on-chain (${entryFeeStr} MON)...`
+          : isSponsored
+          ? `Confirm Free-Entry Sponsored Arena (Pot ${config.sponsorPotMon} MON)...`
+          : `Confirm on-chain arena creation (${entryFeeStr} MON)...`
       );
       const { hash, roundId } = await sessionEngine.createRound(
-        config.entryFeeMon || '0.05',
+        entryFeeStr,
         config.maxPlayers,
         60,
         true,
@@ -1443,15 +1575,25 @@ export function App() {
       setActiveRoundId(roundId);
       setActiveArenaConfig({
         ...config,
+        entryFeeMon: entryFeeStr,
         roomCode: roundId.toString(),
         onChainRoundId: roundId.toString(),
         roomName: `Monadian Arena #${roundId.toString()}`,
       });
 
+      if (isSponsored && Number(config.sponsorPotMon || '0') > 0) {
+        setTxNotice(
+          language === 'id'
+            ? `🎁 Ronde #${roundId.toString()} terbuat! Menyetor Sponsor Bounty ${config.sponsorPotMon} MON ke MonadianVault...`
+            : `🎁 Round #${roundId.toString()} created! Depositing ${config.sponsorPotMon} MON Sponsor Bounty to Vault...`
+        );
+        await sessionEngine.depositSponsorBounty(roundId, config.sponsorPotMon);
+      }
+
       setTxNotice(
         language === 'id'
-          ? `✅ Ronde #${roundId.toString()} terdaftar! Menyetor tiket host & mengotorisasi Session Key...`
-          : `✅ Round #${roundId.toString()} created! Depositing host entry & authorizing Session Key...`
+          ? `✅ Ronde #${roundId.toString()} siap! Mendaftarkan host & mengotorisasi Session Key...`
+          : `✅ Round #${roundId.toString()} ready! Joining as host & authorizing Session Key...`
       );
 
       await sessionEngine.joinRound(roundId);
@@ -1461,7 +1603,11 @@ export function App() {
 
       setTxNotice(
         language === 'id'
-          ? `✅ Arena #${roundId.toString()} siap! Isi gas Session Key & bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
+          ? isSponsored
+            ? `🎁 Arena Sponsor #${roundId.toString()} LIVE (Pot ${config.sponsorPotMon} MON, Tiket GRATIS)! | Tx: ${hash.slice(0, 8)}...`
+            : `✅ Arena #${roundId.toString()} siap! Isi gas Session Key & bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
+          : isSponsored
+          ? `🎁 Sponsored Arena #${roundId.toString()} LIVE (${config.sponsorPotMon} MON Pot, FREE Entry)! | Tx: ${hash.slice(0, 8)}...`
           : `✅ Arena #${roundId.toString()} live! Fund Session Key & share QR with rivals | Tx: ${hash.slice(0, 8)}...`
       );
       setTimeout(() => setTxNotice(null), 5000);
@@ -1667,6 +1813,9 @@ export function App() {
               claimableMon={claimableMon}
               isClaimingVault={isClaimingVault}
               onClaimVaultBalance={handleClaimVaultBalance}
+              sponsorRefundInfo={sponsorRefundInfo}
+              isClaimingSponsorRefund={isClaimingSponsorRefund}
+              onClaimSponsorRefund={handleClaimSponsorRefund}
             />
           ) : currentView === 'host' && activeArenaConfig ? (
             <HostArenaView
@@ -1810,24 +1959,63 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* 1-Skill Attack Action Button / Mana Energy Bar */}
-                  <div className="w-full px-2 mt-0.5 flex items-center justify-center">
+                  {/* 3-WEAPON MULTI-WEAPON TACTICAL DOCK (Glitch 30 / Toxic 60 / Frost 100) / Mana Energy Bar */}
+                  <div className="w-full px-2 mt-0.5 flex flex-col items-center gap-1">
                     {mana >= 30 ? (
-                      <button
-                        data-single-attack-btn
-                        type="button"
-                        onClick={handleSingleAttack}
-                        className="w-full max-w-[340px] h-10 sm:h-11 rounded-[20px] bg-gradient-to-r from-[#FF5C7A] via-[#FF3366] to-[#E11D48] text-white border-b-[5px] border-[#9F1239] shadow-[0_6px_22px_rgba(255,51,102,0.45)] hover:brightness-105 active:translate-y-1 active:border-b-[1px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-xs sm:text-sm tracking-wider uppercase select-none animate-pulse"
-                      >
-                        <span className="text-base">🌸</span>
-                        <span>
-                          {language === 'id'
-                            ? `TEMBAK [${opponents.find((o) => o.id === selectedTargetId)?.name || 'P2'}] ⚡ (KLIK UNTUK SERANG)`
-                            : `STRIKE [${opponents.find((o) => o.id === selectedTargetId)?.name || 'P2'}] ⚡ (CLICK TO FIRE)`}
-                        </span>
-                      </button>
+                      <div className="w-full max-w-[355px] grid grid-cols-3 gap-1.5 select-none">
+                        <button
+                          data-single-attack-btn
+                          data-weapon-btn="glitch"
+                          data-weapon-type="blossom"
+                          type="button"
+                          onClick={() => handleFireWeapon('glitch')}
+                          className="h-10 sm:h-11 rounded-[16px] bg-gradient-to-r from-[#FF5C7A] to-[#E11D48] text-white border-b-[4px] border-[#9F1239] shadow-[0_4px_14px_rgba(255,51,102,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] transition-all flex flex-col items-center justify-center leading-tight cursor-pointer font-comfortaa font-black text-[10px] sm:text-[11px] uppercase animate-pulse"
+                          title={language === 'id' ? 'Glitch Stone: 1 Batu Sabotase (30 Mana)' : 'Glitch Stone: 1 Stone (30 Mana)'}
+                        >
+                          <span>🌸 GLITCH</span>
+                          <span className="text-[9px] text-pink-100 font-bold">30 MANA</span>
+                        </button>
+
+                        <button
+                          data-weapon-btn="toxic"
+                          data-weapon-type="toxic"
+                          type="button"
+                          disabled={mana < 60}
+                          onClick={() => handleFireWeapon('toxic')}
+                          className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
+                            mana >= 60
+                              ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-800 shadow-[0_4px_14px_rgba(16,185,129,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer animate-pulse'
+                              : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
+                          }`}
+                          title={language === 'id' ? 'Toxic Hand: Kutuk slot lawan jadi 3×3 (60 Mana)' : 'Toxic Hand: Curse rival slot to 3×3 (60 Mana)'}
+                        >
+                          <span>☠️ TOXIC</span>
+                          <span className={`text-[9px] font-bold ${mana >= 60 ? 'text-emerald-100' : 'text-slate-400'}`}>
+                            {mana >= 60 ? '60 MANA' : `${mana}/60`}
+                          </span>
+                        </button>
+
+                        <button
+                          data-weapon-btn="frost"
+                          data-weapon-type="frost"
+                          type="button"
+                          disabled={mana < 100}
+                          onClick={() => handleFireWeapon('frost')}
+                          className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
+                            mana >= 100
+                              ? 'bg-gradient-to-r from-sky-400 to-blue-600 text-white border-blue-800 shadow-[0_4px_14px_rgba(56,189,248,0.45)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer animate-pulse'
+                              : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
+                          }`}
+                          title={language === 'id' ? 'Frost Lock: 3 Batu Frost + Beku Kombo & -50% Mana (100 Mana)' : 'Frost Lock: 3 Frost Stones + Combo Freeze (100 Mana)'}
+                        >
+                          <span>❄️ FROST</span>
+                          <span className={`text-[9px] font-bold ${mana >= 100 ? 'text-sky-100' : 'text-slate-400'}`}>
+                            {mana >= 100 ? '100 MANA' : `${mana}/100`}
+                          </span>
+                        </button>
+                      </div>
                     ) : (
-                      <div className="w-full max-w-[340px] h-9 sm:h-10 rounded-[18px] bg-[#FFF0F4] border-2 border-[#FFD8E3] shadow-xs px-3.5 flex items-center justify-between relative overflow-hidden select-none">
+                      <div className="w-full max-w-[355px] h-9 sm:h-10 rounded-[18px] bg-[#FFF0F4] border-2 border-[#FFD8E3] shadow-xs px-3.5 flex items-center justify-between relative overflow-hidden select-none">
                         {/* Background Energy Fill Bar with subtle shimmer */}
                         <div
                           className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-[#FF8DA1]/40 via-[#FF5C7A]/50 to-[#FF3366]/60 transition-all duration-300"
@@ -1843,8 +2031,8 @@ export function App() {
                           <span>
                             {activeRoundId !== null
                               ? (language === 'id'
-                                  ? 'Ledakkan garis = Mana (30 = Tembak)'
-                                  : 'Clear lines = Mana (30 = Strike)')
+                                  ? 'Clear garis = Mana (30/60/100)'
+                                  : 'Clear lines = Mana (30/60/100)')
                               : mana < 10
                               ? (language === 'id' ? '⚪⚪⚪ Pasang 3 balok' : '⚪⚪⚪ Place 3 blocks')
                               : mana < 20
@@ -1852,6 +2040,15 @@ export function App() {
                               : (language === 'id' ? '🌸🌸⚪ Pasang 1 balok!' : '🌸🌸⚪ 1 more block!')}
                           </span>
                         </div>
+                      </div>
+                    )}
+
+                    {isFrostLocked && (
+                      <div
+                        data-frost-lock-badge="true"
+                        className="px-3 py-0.5 rounded-full bg-sky-100 border border-sky-400 text-[10px] font-comfortaa font-extrabold text-sky-800 animate-pulse"
+                      >
+                        ❄️ {language === 'id' ? 'FROST LOCK AKTIF: Kombo Beku & Mana -50% Langkah Ini!' : 'FROST LOCK ACTIVE: Combo Frozen & -50% Mana Next Move!'}
                       </div>
                     )}
                   </div>
