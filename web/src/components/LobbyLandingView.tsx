@@ -38,6 +38,9 @@ interface LobbyLandingViewProps {
   claimableMon?: string;
   isClaimingVault?: boolean;
   onClaimVaultBalance?: () => void;
+  sponsorRefundInfo?: { roundId: string; amountMon: string } | null;
+  isClaimingSponsorRefund?: boolean;
+  onClaimSponsorRefund?: () => void;
 }
 
 export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
@@ -54,6 +57,9 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   claimableMon,
   isClaimingVault,
   onClaimVaultBalance,
+  sponsorRefundInfo,
+  isClaimingSponsorRefund,
+  onClaimSponsorRefund,
 }) => {
   const { language } = useLanguage();
   const [copied, setCopied] = React.useState<boolean>(false);
@@ -144,6 +150,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
           </div>
           <button
             type="button"
+            data-claim-vault-btn
             onClick={onClaimVaultBalance}
             disabled={isClaimingVault}
             className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer disabled:opacity-60"
@@ -151,6 +158,33 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
             {isClaimingVault
               ? (language === 'id' ? 'MENGKLAIM...' : 'CLAIMING...')
               : (language === 'id' ? 'KLAIM MON' : 'CLAIM MON')}
+          </button>
+        </div>
+      )}
+
+      {/* Sponsor Bounty Refund Banner (Cancelled Sponsored Round) */}
+      {userAddress && sponsorRefundInfo && Number(sponsorRefundInfo.amountMon) > 0 && onClaimSponsorRefund && (
+        <div className="w-full max-w-[360px] sm:max-w-[380px] flex-shrink-0 p-2.5 my-1 rounded-2xl bg-gradient-to-r from-emerald-100 via-teal-50 to-emerald-100 border-2 border-emerald-300 shadow-sm text-left flex items-center justify-between gap-2 z-20">
+          <div className="leading-tight">
+            <span className="text-[10px] font-comfortaa font-extrabold text-emerald-800 block">
+              🎁 {language === 'id'
+                ? `Refund Bounty Sponsor #${sponsorRefundInfo.roundId}`
+                : `Sponsor Bounty Refund #${sponsorRefundInfo.roundId}`}
+            </span>
+            <span className="text-[11px] font-comfortaa font-black text-[#241022]">
+              +{Number(sponsorRefundInfo.amountMon).toFixed(4)} MON
+            </span>
+          </div>
+          <button
+            type="button"
+            data-claim-sponsor-refund-btn
+            onClick={onClaimSponsorRefund}
+            disabled={isClaimingSponsorRefund}
+            className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer disabled:opacity-60"
+          >
+            {isClaimingSponsorRefund
+              ? (language === 'id' ? 'MENGKLAIM...' : 'CLAIMING...')
+              : (language === 'id' ? 'TARIK BOUNTY' : 'CLAIM BOUNTY')}
           </button>
         </div>
       )}

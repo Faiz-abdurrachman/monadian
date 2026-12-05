@@ -87,6 +87,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
   const hasSweepableGas = Number(sessionBalanceMon || '0') > 0.003 && !!onSweepSessionGas;
 
+  const formatMonPrize = (val: number) =>
+    val > 0 ? Number(val.toFixed(4)).toString() : '0';
+  const canClaimPrize = isWinner || prizeMon > 0;
+
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fadeIn font-quicksand select-none">
       <div className="relative w-full max-w-[340px] sm:max-w-[365px] flex flex-col items-center">
@@ -131,7 +135,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <span>HADIAH</span>
               </span>
               <span className="font-comfortaa font-extrabold text-xs sm:text-sm text-[#241022] tracking-tight truncate">
-                {prizeMon > 0 ? `+${prizeMon.toFixed(2)} MON` : '0 MON'}
+                {prizeMon > 0 ? `+${formatMonPrize(prizeMon)} MON` : '0 MON'}
               </span>
             </div>
           </div>
@@ -163,11 +167,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
 
           {/* ACTION BUTTONS */}
-          {isWinner ? (
+          {canClaimPrize ? (
             <>
               {!claimedTx ? (
                 <button
                   type="button"
+                  data-claim-prize-btn
                   onClick={handleClaim}
                   disabled={isClaiming}
                   className="w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#F59E0B] text-[#78350F] border-b-[6px] border-[#B45309] shadow-[0_12px_28px_rgba(245,158,11,0.4)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase mb-3 select-none disabled:opacity-75"
@@ -182,8 +187,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                       <Award className="w-6 h-6 fill-[#78350F]" />
                       <span>
                         {language === 'id'
-                          ? `KLAIM HADIAH (+${prizeMon > 0 ? prizeMon.toFixed(2) : '0.00'} MON)`
-                          : `CLAIM PRIZE (+${prizeMon > 0 ? prizeMon.toFixed(2) : '0.00'} MON)`}
+                          ? `KLAIM HADIAH (+${formatMonPrize(prizeMon)} MON)`
+                          : `CLAIM PRIZE (+${formatMonPrize(prizeMon)} MON)`}
                       </span>
                     </>
                   )}

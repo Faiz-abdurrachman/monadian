@@ -68,6 +68,20 @@ export interface OnChainPlayerState {
   finishRank: number;
 }
 
+export const AttackTypeCode = {
+  GLITCH_STONE: 0,
+  TOXIC_HAND: 1,
+  FROST_LOCK: 2,
+} as const;
+
+export type AttackTypeValue = (typeof AttackTypeCode)[keyof typeof AttackTypeCode];
+
+export interface OnChainInboxStatus {
+  stones: bigint;
+  toxicCharges: number;
+  frostActive: boolean;
+}
+
 export interface OnChainRoundSnapshot {
   status: number;
   champion: Address;
@@ -78,6 +92,8 @@ export interface OnChainRoundSnapshot {
   selfState: OnChainPlayerState;
   selfHand: { pieces: number[]; used: boolean[] };
   pendingInbox: bigint;
+  pendingToxicCharges: number;
+  pendingFrostActive: boolean;
   rivalStates: Record<string, OnChainPlayerState>;
   rivalInboxes: Record<string, bigint>;
 }
@@ -508,6 +524,20 @@ export class SessionKeyManager {
     return BigInt(raw as bigint);
   }
 
+  public async getInboxStatus(roundId: bigint, target: Address): Promise<OnChainInboxStatus> {
+    const raw = (await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.combat as Address,
+      abi: MonadianCombatArtifact.abi,
+      functionName: 'getInboxStatus',
+      args: [roundId, target],
+    })) as readonly [bigint, number | bigint, boolean];
+    return {
+      stones: BigInt(raw[0] ?? 0n),
+      toxicCharges: Number(raw[1] ?? 0),
+      frostActive: Boolean(raw[2] ?? false),
+    };
+  }
+
   /**
    * Membaca snapshot lengkap pertandingan PvP aktif langsung dari kontrak Monad dalam 1 batch RPC
    */
@@ -523,7 +553,7 @@ export class SessionKeyManager {
       playersRaw,
       selfStateRaw,
       selfHand,
-      pendingInbox,
+      inboxStatus,
       latestBlock,
     ] = await Promise.all([
       publicClient.readContract({
@@ -558,7 +588,7 @@ export class SessionKeyManager {
       }) as Promise<Address[]>,
       this.getPlayerStateTyped(roundId, selfAddress),
       this.getHandPieces(roundId, selfAddress),
-      this.getPendingInbox(roundId, selfAddress),
+      this.getInboxStatus(roundId, selfAddress),
       publicClient.getBlock({ blockTag: 'latest' }),
     ]);
 
@@ -591,7 +621,9 @@ export class SessionKeyManager {
       players: playersRaw,
       selfState: selfStateRaw,
       selfHand,
-      pendingInbox,
+      pendingInbox: inboxStatus.stones,
+      pendingToxicCharges: inboxStatus.toxicCharges,
+      pendingFrostActive: inboxStatus.frostActive,
       rivalStates,
       rivalInboxes,
     };
@@ -605,6 +637,18 @@ export class SessionKeyManager {
       abi: MonadianVaultArtifact.abi,
       functionName: 'claimable',
       args: [addr],
+    });
+    return BigInt(val as bigint);
+  }
+
+  public async getSponsorDeposit(roundId: bigint, sponsor?: Address): Promise<bigint> {
+    const addr = sponsor || this.getUserAddress();
+    if (!addr || roundId <= 0n) return 0n;
+    const val = await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.vault as Address,
+      abi: MonadianVaultArtifact.abi,
+      functionName: 'sponsorDeposits',
+      args: [roundId, addr],
     });
     return BigInt(val as bigint);
   }
@@ -875,6 +919,38 @@ export class SessionKeyManager {
     return hash;
   }
 
+  public async claimSponsorRefund(roundId: bigint): Promise<Hex> {
+    if (roundId <= 0n) throw new Error('ID ronde tidak valid');
+    const walletClient = await this.getConnectedWalletClient();
+    const depositWei = await this.getSponsorDeposit(roundId, this.userAddress!);
+    if (depositWei === 0n) {
+      throw new Error('Tidak ada deposit sponsor aktif untuk ronde ini.');
+    }
+
+    const gas = await estimateTightGas({
+      address: CONTRACT_ADDRESSES.vault as Address,
+      abi: MonadianVaultArtifact.abi,
+      functionName: 'claimSponsorRefund',
+      args: [roundId],
+      account: this.userAddress!,
+    });
+
+    const hash = await walletClient.writeContract({
+      address: CONTRACT_ADDRESSES.vault as Address,
+      abi: MonadianVaultArtifact.abi,
+      functionName: 'claimSponsorRefund',
+      args: [roundId],
+      ...(gas ? { gas } : {}),
+    });
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Transaksi claimSponsorRefund gagal dieksekusi di on-chain');
+    }
+
+    return hash;
+  }
+
   // --- SEQUENTIAL SCOPED SESSION KEY GAMEPLAY TRANSACTIONS (0-POPUP) ---
 
   private enqueueSessionTx<T>(task: () => Promise<T>): Promise<T> {
@@ -942,6 +1018,15 @@ export class SessionKeyManager {
     target: Address,
     targetBitPosition: number
   ): Promise<Hex> {
+    return this.fireWeapon(roundId, target, AttackTypeCode.GLITCH_STONE, targetBitPosition);
+  }
+
+  public async fireWeapon(
+    roundId: bigint,
+    target: Address,
+    weapon: AttackTypeValue,
+    targetBitPosition: number
+  ): Promise<Hex> {
     if (roundId <= 0n) throw new Error('Invalid roundId');
     if (!isAddress(target) || target === zeroAddress) {
       throw new Error('Alamat target sabotase tidak valid');
@@ -968,22 +1053,22 @@ export class SessionKeyManager {
       const gas = await estimateTightGas({
         address: CONTRACT_ADDRESSES.game as Address,
         abi: MonadianGameArtifact.abi,
-        functionName: 'fireSabotage',
-        args: [roundId, target, targetBitPosition],
+        functionName: 'fireWeapon',
+        args: [roundId, target, weapon, targetBitPosition],
         account: this.sessionAccount!.address,
       });
 
       const hash = await sessionWalletClient.writeContract({
         address: CONTRACT_ADDRESSES.game as Address,
         abi: MonadianGameArtifact.abi,
-        functionName: 'fireSabotage',
-        args: [roundId, target, targetBitPosition],
+        functionName: 'fireWeapon',
+        args: [roundId, target, weapon, targetBitPosition],
         ...(gas ? { gas } : {}),
       });
 
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== 'success') {
-        throw new Error('Tembakan fireSabotage ditolak on-chain');
+        throw new Error('Tembakan fireWeapon ditolak on-chain');
       }
       return hash;
     });

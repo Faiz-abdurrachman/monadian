@@ -31,7 +31,9 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
   const { language } = useLanguage();
 
   const [playerCount, setPlayerCount] = useState<number>(16);
+  const [poolType, setPoolType] = useState<'buyIn' | 'sponsored'>('buyIn');
   const [entryFee, setEntryFee] = useState<string>('0.05');
+  const [sponsorPot, setSponsorPot] = useState<string>('0.1');
   const [winnerScheme, setWinnerScheme] = useState<'1 WINNER' | '3 WINNER'>('1 WINNER');
 
   // Close on Escape key
@@ -61,9 +63,9 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
       roomCode: randomCode,
       roomName: 'Monadian Arena',
       hostName: hostName || 'Pemain_1',
-      poolType: 'buyIn',
-      entryFeeMon: entryFee,
-      sponsorPotMon: '0',
+      poolType,
+      entryFeeMon: poolType === 'sponsored' ? '0' : entryFee,
+      sponsorPotMon: poolType === 'sponsored' ? sponsorPot : '0',
       prizeScheme: winnerScheme === '1 WINNER' ? 'winnerTakesAll' : 'podium',
       maxPlayers: playerCount,
     });
@@ -76,21 +78,51 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[365px] sm:max-w-[385px] bg-white border-2 border-[#FFD8E2] rounded-[40px] sm:rounded-[44px] px-6 pt-8 pb-8 sm:px-7 sm:pt-9 sm:pb-9 shadow-[0_22px_65px_rgba(255,160,185,0.45)] flex flex-col items-center text-center text-[#241022]"
+        className="relative w-full max-w-[365px] sm:max-w-[385px] bg-white border-2 border-[#FFD8E2] rounded-[40px] sm:rounded-[44px] px-6 pt-7 pb-7 sm:px-7 sm:pt-8 sm:pb-8 shadow-[0_22px_65px_rgba(255,160,185,0.45)] flex flex-col items-center text-center text-[#241022] max-h-[94dvh] overflow-y-auto scrollbar-none"
       >
         {/* Header Title & Subtitle */}
-        <h2 className="font-comfortaa font-bold text-[26px] sm:text-[28px] text-[#241022] tracking-tight uppercase leading-none">
-          {language === 'id' ? 'CREATE AN ARENA' : 'CREATE AN ARENA'}
+        <h2 className="font-comfortaa font-bold text-[24px] sm:text-[26px] text-[#241022] tracking-tight uppercase leading-none">
+          CREATE AN ARENA
         </h2>
-        <p className="font-quicksand font-medium text-[15px] sm:text-[16px] text-[#241022] mt-2 mb-6">
-          {language === 'id' ? 'Set Player Count & Ticket Price' : 'Set Player Count & Ticket Price'}
+        <p className="font-quicksand font-medium text-[14px] sm:text-[15px] text-[#241022] mt-1.5 mb-4">
+          {language === 'id' ? 'Atur Mode Pool, Pemain & Hadiah' : 'Set Pool Mode, Players & Prize'}
         </p>
 
         <form onSubmit={handleSubmit} className="w-full flex flex-col">
+          {/* SECTION 0: POOL MODE (P2P BUY-IN vs SPONSORED FREE ENTRY) */}
+          <div className="w-full grid grid-cols-2 gap-2 mb-4">
+            <button
+              type="button"
+              data-pool-mode="buyIn"
+              onClick={() => setPoolType('buyIn')}
+              className={`h-[44px] rounded-[18px] font-comfortaa font-bold text-xs tracking-wide flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                poolType === 'buyIn'
+                  ? 'bg-[#FF5C7A] text-white shadow-xs'
+                  : 'bg-[#FFF5F8] border border-[#FCD2DF] text-[#795B6B] hover:bg-pink-50'
+              }`}
+            >
+              <span>⚔️</span>
+              <span>P2P BUY-IN</span>
+            </button>
+            <button
+              type="button"
+              data-pool-mode="sponsored"
+              onClick={() => setPoolType('sponsored')}
+              className={`h-[44px] rounded-[18px] font-comfortaa font-bold text-xs tracking-wide flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                poolType === 'sponsored'
+                  ? 'bg-emerald-500 text-white shadow-xs'
+                  : 'bg-[#FFF5F8] border border-[#FCD2DF] text-[#795B6B] hover:bg-emerald-50/60'
+              }`}
+            >
+              <span>🎁</span>
+              <span>{language === 'id' ? 'SPONSOR (GRATIS)' : 'SPONSORED (FREE)'}</span>
+            </button>
+          </div>
+
           {/* SECTION 1: PLAYER COUNT STEPPER */}
           <div className="w-full bg-[#FFEBF1] border border-[#FCD2DF] rounded-[28px] p-3.5 sm:p-4">
             <div className="w-full flex items-center justify-between text-[11px] sm:text-xs font-comfortaa font-bold uppercase tracking-wider text-[#795B6B] px-1">
-              <span>{language === 'id' ? 'PLAYER COUNT' : 'PLAYER COUNT'}</span>
+              <span>PLAYER COUNT</span>
               <span>MAX 24</span>
             </div>
 
@@ -99,13 +131,13 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
               <button
                 type="button"
                 onClick={handleMinus}
-                className="w-14 h-[52px] rounded-[20px] bg-white text-[#241022] font-black text-2xl flex items-center justify-center shadow-xs cursor-pointer hover:bg-pink-50/50 active:scale-95 transition-all select-none"
+                className="w-14 h-[48px] rounded-[20px] bg-white text-[#241022] font-black text-2xl flex items-center justify-center shadow-xs cursor-pointer hover:bg-pink-50/50 active:scale-95 transition-all select-none"
               >
                 −
               </button>
 
               {/* Number Display */}
-              <div className="flex-1 h-[52px] rounded-[20px] bg-white text-[#241022] font-comfortaa font-bold text-[28px] flex items-center justify-center shadow-xs select-none">
+              <div className="flex-1 h-[48px] rounded-[20px] bg-white text-[#241022] font-comfortaa font-bold text-[26px] flex items-center justify-center shadow-xs select-none">
                 {playerCount}
               </div>
 
@@ -113,30 +145,34 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
               <button
                 type="button"
                 onClick={handlePlus}
-                className="w-14 h-[52px] rounded-[20px] bg-white text-[#241022] font-black text-2xl flex items-center justify-center shadow-xs cursor-pointer hover:bg-pink-50/50 active:scale-95 transition-all select-none"
+                className="w-14 h-[48px] rounded-[20px] bg-white text-[#241022] font-black text-2xl flex items-center justify-center shadow-xs cursor-pointer hover:bg-pink-50/50 active:scale-95 transition-all select-none"
               >
                 +
               </button>
             </div>
           </div>
 
-          {/* SECTION 2: ENTRY FEE (MON) */}
-          <div className="w-full text-left mt-5">
+          {/* SECTION 2: ENTRY FEE (BUY-IN) OR SPONSOR BOUNTY POT */}
+          <div className="w-full text-left mt-4">
             <span className="text-[11px] sm:text-xs font-comfortaa font-bold uppercase tracking-wider text-[#795B6B] block mb-2 px-1">
-              {language === 'id' ? 'ENTRY FEE (MON)' : 'ENTRY FEE (MON)'}
+              {poolType === 'sponsored'
+                ? (language === 'id' ? 'SPONSOR BOUNTY POT (MON) • TIKET GRATIS' : 'SPONSOR BOUNTY POT (MON) • FREE ENTRY')
+                : 'ENTRY FEE (MON)'}
             </span>
 
             <div className="grid grid-cols-4 gap-2 sm:gap-2.5 w-full">
               {ENTRY_FEE_PRESETS.map((fee) => {
-                const isSelected = entryFee === fee;
+                const isSelected = poolType === 'sponsored' ? sponsorPot === fee : entryFee === fee;
                 return (
                   <button
                     key={fee}
                     type="button"
-                    onClick={() => setEntryFee(fee)}
-                    className={`h-[48px] rounded-[20px] font-comfortaa font-bold text-sm sm:text-base flex items-center justify-center transition-all cursor-pointer ${
+                    onClick={() => (poolType === 'sponsored' ? setSponsorPot(fee) : setEntryFee(fee))}
+                    className={`h-[44px] rounded-[18px] font-comfortaa font-bold text-sm sm:text-base flex items-center justify-center transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-[#FF5C7A] text-white shadow-xs'
+                        ? poolType === 'sponsored'
+                          ? 'bg-emerald-500 text-white shadow-xs'
+                          : 'bg-[#FF5C7A] text-white shadow-xs'
                         : 'bg-white border border-[#FCD2DF] text-[#241022] hover:bg-pink-50/50'
                     }`}
                   >
@@ -148,9 +184,9 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
           </div>
 
           {/* SECTION 3: WINNER SCHEME */}
-          <div className="w-full text-left mt-5">
+          <div className="w-full text-left mt-4">
             <span className="text-[11px] sm:text-xs font-comfortaa font-bold uppercase tracking-wider text-[#795B6B] block mb-2 px-1">
-              {language === 'id' ? 'WINNER SCHEME' : 'WINNER SCHEME'}
+              WINNER SCHEME
             </span>
 
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3 w-full">
@@ -161,7 +197,7 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
                     key={scheme}
                     type="button"
                     onClick={() => setWinnerScheme(scheme)}
-                    className={`h-[54px] rounded-[22px] font-comfortaa font-bold text-sm sm:text-base tracking-wide flex items-center justify-center transition-all cursor-pointer ${
+                    className={`h-[48px] rounded-[20px] font-comfortaa font-bold text-sm sm:text-base tracking-wide flex items-center justify-center transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-[#FF5C7A] text-white shadow-xs'
                         : 'bg-white border border-[#FCD2DF] text-[#241022] hover:bg-pink-50/50'
@@ -175,12 +211,12 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
           </div>
 
           {/* PRIMARY ACTION BUTTON: MAKE ARENA */}
-          <div className="w-full mt-7">
+          <div className="w-full mt-5">
             <button
               type="submit"
-              className="w-full h-[62px] rounded-[24px] bg-[#FF5C7A] text-white border-b-[6px] border-[#D81B60] shadow-[0_12px_28px_rgba(255,92,122,0.38)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center cursor-pointer font-comfortaa font-black text-xl sm:text-[22px] tracking-wider uppercase"
+              className="w-full h-[58px] rounded-[24px] bg-[#FF5C7A] text-white border-b-[6px] border-[#D81B60] shadow-[0_12px_28px_rgba(255,92,122,0.38)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center cursor-pointer font-comfortaa font-black text-xl sm:text-[22px] tracking-wider uppercase"
             >
-              {language === 'id' ? 'MAKE ARENA' : 'MAKE ARENA'}
+              MAKE ARENA
             </button>
           </div>
         </form>

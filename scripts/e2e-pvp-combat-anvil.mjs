@@ -133,6 +133,26 @@ function popcount8(val) {
   return c;
 }
 
+function applyClears(board) {
+  let clearMask = 0n;
+  let clears = 0;
+  for (let r = 0; r < 8; r++) {
+    const rMask = ROW_MASK << BigInt(r * 8);
+    if ((board & rMask) === rMask) {
+      clearMask |= rMask;
+      clears++;
+    }
+  }
+  for (let c = 0; c < 8; c++) {
+    const cMask = COL_MASK << BigInt(c);
+    if ((board & cMask) === cMask) {
+      clearMask |= cMask;
+      clears++;
+    }
+  }
+  return { clearedBoard: board & ~clearMask, clears };
+}
+
 function findBestMove(effectiveBoard, hand) {
   let best = null;
   let bestScore = -1e9;
@@ -145,12 +165,16 @@ function findBestMove(effectiveBoard, hand) {
         const mask = getMaskAt(hand.pieces[slot], x, y);
         if ((effectiveBoard & mask) !== 0n) continue;
 
-        const nextBoard = effectiveBoard | mask;
-        let score = countClears(nextBoard) * 10000 - y * 15;
+        const { clearedBoard, clears } = applyClears(effectiveBoard | mask);
+        let occupiedCount = 0;
+        let densityScore = 0;
         for (let r = 0; r < 8; r++) {
-          const bits = popcount8((nextBoard >> BigInt(r * 8)) & ROW_MASK);
-          score += bits * bits * 10;
+          const bits = popcount8((clearedBoard >> BigInt(r * 8)) & ROW_MASK);
+          occupiedCount += bits;
+          densityScore += bits * bits * 8;
         }
+        // Prefer clearing lines strongly, keeping board low-occupancy, and packing rows tightly
+        const score = clears * 20000 - occupiedCount * 60 + densityScore - y * 10;
         if (score > bestScore) {
           bestScore = score;
           best = { slot, x, y, mask };
@@ -187,7 +211,7 @@ function findReachableSabotageTarget(victimBoard, victimInbox, victimHand) {
 
 function playUntilMana(label, player, sessionKey, targetMana) {
   let moves = 0;
-  for (let step = 0; step < 60; step++) {
+  for (let step = 0; step < 100; step++) {
     const st = getPlayerState(player);
     if (st.mana >= targetMana) {
       console.log(`  [OK] ${label} organically earned ${st.mana} mana (score=${st.score}) in ${moves} moves`);
@@ -208,7 +232,7 @@ function playUntilMana(label, player, sessionKey, targetMana) {
     );
     moves++;
   }
-  throw new Error(`${label} failed to earn ${targetMana} mana within 60 moves`);
+  throw new Error(`${label} failed to earn ${targetMana} mana within 100 moves`);
 }
 
 function assert(cond, msg) {
@@ -301,11 +325,65 @@ function executeSabotageAndVerifyImpact(attackerLabel, attacker, attackerSk, vic
   );
 }
 
-// Run full bidirectional 1v1 combat sequence!
-playUntilMana('P1', p1Addr, sk1Addr, 30);
-playUntilMana('P2', p2Addr, sk2Addr, 30);
+function getInboxStatus(player) {
+  const out = castCall(
+    combatAddr,
+    'getInboxStatus(uint256,address)(uint64,uint8,bool)',
+    roundIdStr,
+    player
+  );
+  const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return {
+    stones: BigInt(lines[0].split(' ')[0]),
+    toxicCharges: Number(lines[1].split(' ')[0]),
+    frostActive: lines[2].split(' ')[0] === 'true',
+  };
+}
 
+function popcount64(v) {
+  let c = 0;
+  let b = v;
+  while (b > 0n) {
+    c += Number(b & 1n);
+    b >>= 1n;
+  }
+  return c;
+}
+
+// Run full bidirectional 1v1 Multi-Weapon combat sequence!
+// Farm enough mana cleanly for all 3 weapons: P1 >= 90 (Glitch 30 + Toxic 60), P2 >= 130 (Glitch 30 + Frost 100)
+playUntilMana('P1', p1Addr, sk1Addr, 90);
+playUntilMana('P2', p2Addr, sk2Addr, 130);
+
+// 1. Bidirectional GLITCH_STONE (30 Mana) + Collision Revert + Permanent Baking
 executeSabotageAndVerifyImpact('P1', p1Addr, sk1Addr, 'P2', p2Addr, sk2Addr);
 executeSabotageAndVerifyImpact('P2', p2Addr, sk2Addr, 'P1', p1Addr, sk1Addr);
 
-console.log('  [OK] 1v1 mutual crossfire (P1 <-> P2) verified on live Anvil EVM!');
+// 2. Multi-Weapon #2: P1 fires TOXIC_HAND (60 Mana) -> P2's lowest unused slot becomes SQR_3X3 (10)
+const p1ManaBeforeToxic = getPlayerState(p1Addr).mana;
+castSend(sk1Addr, gameAddr, 'fireWeapon(uint256,address,uint8,uint8)', roundIdStr, p2Addr, '1', '0');
+assert(getPlayerState(p1Addr).mana === p1ManaBeforeToxic - 60, 'P1 mana must drop by 60 on TOXIC_HAND');
+const p2StatusAfterToxic = getInboxStatus(p2Addr);
+assert(p2StatusAfterToxic.toxicCharges >= 1, 'P2 must have pending Toxic Hand charge');
+const p2HandAfterToxic = getHandPieces(p2Addr);
+const firstUnusedP2 = p2HandAfterToxic.used.findIndex((u) => !u);
+assert(
+  firstUnusedP2 !== -1 && p2HandAfterToxic.pieces[firstUnusedP2] === 10,
+  'P2 lowest unused slot must be cursed to SQR_3X3 (ID 10)!'
+);
+console.log(
+  `  [OK] P1 -> P2: fireWeapon(TOXIC_HAND) | mana ${p1ManaBeforeToxic}->${p1ManaBeforeToxic - 60} | P2 slot #${firstUnusedP2} cursed to SQR_3X3!`
+);
+
+// 3. Multi-Weapon #3: P2 fires FROST_LOCK (100 Mana) -> 3 Frost Stones + frostActive!
+const p2ManaBeforeFrost = getPlayerState(p2Addr).mana;
+castSend(sk2Addr, gameAddr, 'fireWeapon(uint256,address,uint8,uint8)', roundIdStr, p1Addr, '2', '27');
+assert(getPlayerState(p2Addr).mana === p2ManaBeforeFrost - 100, 'P2 mana must drop by 100 on FROST_LOCK');
+const p1StatusAfterFrost = getInboxStatus(p1Addr);
+assert(p1StatusAfterFrost.frostActive === true, 'P1 must have frostActive=true');
+assert(popcount64(p1StatusAfterFrost.stones) >= 3, 'P1 inbox must contain 3-tile Frost cluster');
+console.log(
+  `  [OK] P2 -> P1: fireWeapon(FROST_LOCK) | mana ${p2ManaBeforeFrost}->${p2ManaBeforeFrost - 100} | P1 frostActive=true, stones=${popcount64(p1StatusAfterFrost.stones)}!`
+);
+
+console.log('  [OK] Full 1v1 Multi-Weapon crossfire (Glitch + Toxic + Frost) verified on live Anvil EVM!');

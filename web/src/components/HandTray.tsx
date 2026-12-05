@@ -76,6 +76,7 @@ export const HandTray: React.FC<HandTrayProps> = ({
           <button
             key={slot}
             data-slot={slot}
+            data-piece-id={pieceId}
             type="button"
             disabled={cannotFit}
             onPointerDown={(e) => {

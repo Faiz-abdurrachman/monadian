@@ -6,7 +6,7 @@ import {MonadianGame} from "../src/MonadianGame.sol";
 import {MonadianCombat} from "../src/MonadianCombat.sol";
 import {MonadianVault} from "../src/MonadianVault.sol";
 import {MonadianPieces} from "../src/MonadianPieces.sol";
-import {RoundConfig, RoundStatus, PlayerState} from "../src/Structs.sol";
+import {AttackType, RoundConfig, RoundStatus, PlayerState} from "../src/Structs.sol";
 
 /// @notice Simulasi penuh 1v1 PvP saling nembak (mutual sabotage) tanpa cheat storage:
 ///         P1 & P2 bermain lewat Session Key, meledakkan baris secara organik hingga mana >= 30,
@@ -143,7 +143,7 @@ contract MonadianPvPCombatTest is Test {
         for (uint8 bit = 0; bit < 64; bit++) {
             if (((mask >> bit) & 1) == 0) continue;
             uint64 withBit = occupied | (uint64(1) << bit);
-            uint64 rowMask = ROW_MASK << ((bit / 8) * 8);
+            uint64 rowMask = ROW_MASK << (bit & 0x38);
             uint64 colMask = COL_MASK << (bit % 8);
             if ((withBit & rowMask) == rowMask || (withBit & colMask) == colMask) continue;
             return (true, bit);
@@ -424,6 +424,202 @@ contract MonadianPvPCombatTest is Test {
         assertEq(hGame.champions(roundId), player1);
         assertEq(v2.claimable(player1), 0.19 ether);
     }
+
+    function _setupHarness1v1(bool weaponsEnabled)
+        internal
+        returns (MonadianCombat c2, MonadianVault v2, MonadianGameCounterplayHarness hGame, uint256 roundId)
+    {
+        c2 = new MonadianCombat();
+        v2 = new MonadianVault();
+        hGame = new MonadianGameCounterplayHarness(address(c2), address(v2));
+        c2.setGameContract(address(hGame));
+        v2.setGameContract(address(hGame));
+
+        RoundConfig memory cfg = RoundConfig({
+            entryFee: 0.1 ether,
+            maxPlayers: 2,
+            durationSeconds: 120,
+            weaponsEnabled: weaponsEnabled,
+            winnerTakesAll: true,
+            sponsorToken: address(0)
+        });
+
+        uint64 expiry = uint64(block.timestamp + 3600);
+        vm.prank(player1);
+        roundId = hGame.createRound(cfg);
+        vm.prank(player1);
+        hGame.joinRoundWithSession{value: 0.1 ether}(roundId, session1, expiry);
+        vm.prank(player2);
+        hGame.joinRoundWithSession{value: 0.1 ether}(roundId, session2, expiry);
+    }
+
+    function _popcount64(uint64 v) internal pure returns (uint8 c) {
+        for (uint8 i = 0; i < 64; i++) {
+            if (((v >> i) & 1) != 0) c++;
+        }
+    }
+
+    /// @notice [MULTI-WEAPON 1] Toxic Hand (60 Mana) mengutuk slot kosong -> SQR_3X3, konsisten di getHandPieces & makeMove, bertahan bila dihindari
+    function test_MultiWeapon_ToxicHand_CursesSlotTo3x3AndPersistsIfDodged() public {
+        (MonadianCombat c2, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
+        hGame.setTestState(roundId, player1, 0, 60, 0);
+        hGame.setTestState(roundId, player2, 0, 0, 0);
+
+        // P1 menembak TOXIC_HAND via Session Key (biaya 60 Mana)
+        vm.prank(session1);
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+        assertEq(hGame.getPlayerState(roundId, player1).mana, 0);
+
+        (uint64 stones, uint8 toxicCharges, bool frostActive) = c2.getInboxStatus(roundId, player2);
+        assertEq(stones, 0);
+        assertEq(toxicCharges, 1);
+        assertFalse(frostActive);
+
+        // getHandPieces() LANGSUNG menampilkan slot 0 = SQR_3X3 (ID 10)
+        (uint8[3] memory handAfterCurse, ) = hGame.getHandPieces(roundId, player2);
+        assertEq(handAfterCurse[0], MonadianPieces.SQR_3X3);
+
+        // P2 tidak bisa menaruh slot 0 di (6,6) karena ukuran SQR_3X3 butuh x <= 5, y <= 5!
+        vm.prank(session2);
+        vm.expectRevert("Piece out of X boundary");
+        hGame.makeMove(roundId, 0, 6, 6);
+
+        // P2 mencoba menghindari kutukan dengan menaruh slot 1 dulu di (0, 5) atau sudut kosong
+        // Temukan posisi valid untuk slot 1 pada papan kosong
+        (uint8 w1, uint8 h1, ) = MonadianPieces.getPieceData(handAfterCurse[1]);
+        uint8 safeX = 8 - w1;
+        uint8 safeY = 8 - h1;
+        vm.prank(session2);
+        hGame.makeMove(roundId, 1, safeX, safeY);
+
+        // Inbox toxic dikonsumsi, TAPI kutukan tetap menempel di playerToxicSlotMask (slot 0 tetap SQR_3X3!)
+        (, uint8 remainingInboxToxic, ) = c2.getInboxStatus(roundId, player2);
+        assertEq(remainingInboxToxic, 0);
+        assertEq(hGame.playerToxicSlotMask(roundId, player2), 1);
+
+        (uint8[3] memory handAfterDodge, bool[3] memory usedAfterDodge) = hGame.getHandPieces(roundId, player2);
+        assertEq(handAfterDodge[0], MonadianPieces.SQR_3X3, "Curse must persist on slot 0 after dodging via slot 1");
+        assertTrue(usedAfterDodge[1]);
+
+        // P2 akhirnya menaruh slot 0 (SQR_3X3) di (0,0) -> mengisi 9 bit 0x070707 & membersihkan kutukan
+        vm.prank(session2);
+        hGame.makeMove(roundId, 0, 0, 0);
+        assertEq(hGame.playerToxicSlotMask(roundId, player2), 0);
+        assertEq(hGame.getPlayerState(roundId, player2).board & 0x070707, 0x070707);
+    }
+
+    /// @notice [MULTI-WEAPON 2] Frost Lock (100 Mana) menanam klaster 3 batu Frost + membekukan comboStreak & memangkas 50% mana
+    function test_MultiWeapon_FrostLock_Plants3TileClusterAndFreezesComboMana() public {
+        (MonadianCombat c2, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
+
+        // Cari cycle dengan DOT_1X1 di slot 0 untuk player2
+        bytes32 seed = hGame.roundSeeds(roundId);
+        uint16 dotCycle = 0;
+        for (uint16 cyc = 0; cyc < 300; cyc++) {
+            if (MonadianPieces.getDeterministicPiece(seed, player2, cyc, 0) == MonadianPieces.DOT_1X1) {
+                dotCycle = cyc;
+                break;
+            }
+        }
+        assertEq(MonadianPieces.getDeterministicPiece(seed, player2, dotCycle, 0), MonadianPieces.DOT_1X1);
+
+        // P1 punya 100 mana; P2 punya comboStreak = 4 & baris 0 hampir penuh (7 bit: x=0..6 -> 0x7F)
+        hGame.setTestState(roundId, player1, 0, 100, 0);
+        hGame.setTestState(roundId, player2, 0x7F, 0, dotCycle);
+        hGame.setComboForTest(roundId, player2, 4);
+
+        // P1 menembakkan FROST_LOCK (100 Mana) ke sudut bawah-kanan bit 63 (7,7) pada papan P2
+        vm.prank(session1);
+        hGame.fireWeapon(roundId, player2, AttackType.FROST_LOCK, 63);
+        assertEq(hGame.getPlayerState(roundId, player1).mana, 0);
+
+        (uint64 stones, , bool frostActive) = c2.getInboxStatus(roundId, player2);
+        // Bit 63 (7,7) + tetangga kiri 62 (6,7) + tetangga atas 55 (7,6) = tepat 3 bit!
+        uint64 expectedCluster = (uint64(1) << 63) | (uint64(1) << 62) | (uint64(1) << 55);
+        assertEq(stones, expectedCluster);
+        assertEq(_popcount64(stones), 3);
+        assertTrue(frostActive);
+
+        // P2 meledakkan baris 0 dengan DOT_1X1 di (7,0):
+        // Tanpa Frost: comboStreak 4 -> 5, mana = (10 * 35)/10 = 35
+        // DENGAN Frost: comboStreak di-reset 0 -> 1, mana = ((10 * 15)/10) / 2 = 15 / 2 = 7!
+        vm.prank(session2);
+        hGame.makeMove(roundId, 0, 7, 0);
+
+        PlayerState memory p2After = hGame.getPlayerState(roundId, player2);
+        assertEq(p2After.comboStreak, 1, "Frost Lock must break combo streak down to 1");
+        assertEq(p2After.mana, 7, "Frost Lock must halve earned mana on frozen clear");
+        // 3 batu Frost kini tertanam permanen di papan P2 (baris 0 sudah meledak -> sisa tepat 3 batu Frost)
+        assertEq(p2After.board, expectedCluster);
+    }
+
+    /// @notice [MULTI-WEAPON 3] Fuzz seluruh 64 koordinat Frost Lock (0..63): selalu tepat 3 bit valid tanpa row-wrapping
+    function testFuzz_MultiWeapon_FrostClusterNeverWrapsRow(uint8 bitPos) public {
+        vm.assume(bitPos < 64);
+        (MonadianCombat c2, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
+        hGame.setTestState(roundId, player1, 0, 100, 0);
+
+        vm.prank(session1);
+        hGame.fireWeapon(roundId, player2, AttackType.FROST_LOCK, bitPos);
+
+        (uint64 stones, , bool frostActive) = c2.getInboxStatus(roundId, player2);
+        assertTrue(frostActive);
+        assertEq(_popcount64(stones), 3, "Frost Lock must always plant exactly 3 unique tiles");
+
+        uint8 cx = bitPos % 8;
+        uint8 cy = bitPos / 8;
+        for (uint8 b = 0; b < 64; b++) {
+            if (((stones >> b) & 1) != 0) {
+                uint8 bx = b % 8;
+                uint8 by = b / 8;
+                uint8 dx = bx > cx ? bx - cx : cx - bx;
+                uint8 dy = by > cy ? by - cy : cy - by;
+                assertLe(dx + dy, 1, "Every frost stone must be adjacent within 8x8 bounds (zero row wrap)");
+            }
+        }
+    }
+
+    /// @notice [MULTI-WEAPON 4] Toxic Hand charge dibatasi maks 3 (no overflow) & mengutuk 3 slot sekaligus
+    function test_MultiWeapon_ToxicChargesCappedAt3_CursesAll3Slots() public {
+        (MonadianCombat c2, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
+        hGame.setTestState(roundId, player1, 0, 300, 0);
+
+        for (uint8 i = 0; i < 5; i++) {
+            vm.prank(session1);
+            hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+        }
+
+        (, uint8 toxicCharges, ) = c2.getInboxStatus(roundId, player2);
+        assertEq(toxicCharges, 3, "Pending toxic charges must cap cleanly at MAX_PENDING_TOXIC (3)");
+
+        (uint8[3] memory pieces, ) = hGame.getHandPieces(roundId, player2);
+        assertEq(pieces[0], MonadianPieces.SQR_3X3);
+        assertEq(pieces[1], MonadianPieces.SQR_3X3);
+        assertEq(pieces[2], MonadianPieces.SQR_3X3);
+    }
+
+    /// @notice [MULTI-WEAPON 5] Validasi insufficient mana & Zen Mode guard untuk seluruh 3 senjata
+    function test_MultiWeapon_ManaAndZenGuards() public {
+        (, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
+        hGame.setTestState(roundId, player1, 0, 59, 0);
+
+        vm.prank(session1);
+        vm.expectRevert("Insufficient mana");
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+
+        hGame.setTestState(roundId, player1, 0, 99, 0);
+        vm.prank(session1);
+        vm.expectRevert("Insufficient mana");
+        hGame.fireWeapon(roundId, player2, AttackType.FROST_LOCK, 0);
+
+        // Mode Zen (weaponsEnabled = false) menolak semua senjata
+        (, , MonadianGameCounterplayHarness zenGame, uint256 zenRoundId) = _setupHarness1v1(false);
+        zenGame.setTestState(zenRoundId, player1, 0, 200, 0);
+
+        vm.prank(session1);
+        vm.expectRevert("Weapons disabled in Zen mode");
+        zenGame.fireWeapon(zenRoundId, player2, AttackType.FROST_LOCK, 10);
+    }
 }
 
 contract MonadianGameCounterplayHarness is MonadianGame {
@@ -441,5 +637,9 @@ contract MonadianGameCounterplayHarness is MonadianGame {
         st.mana = mana;
         st.handCycle = handCycle;
         st.usedPiecesMask = 0;
+    }
+
+    function setComboForTest(uint256 roundId, address player, uint8 comboStreak) external {
+        playerStates[roundId][player].comboStreak = comboStreak;
     }
 }
