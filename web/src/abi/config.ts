@@ -8,8 +8,8 @@ export const MONAD_RPC_URLS: readonly string[] = env.VITE_RPC_URL
   ? [env.VITE_RPC_URL]
   : CHAIN_ID === 10143
   ? [
-      'https://testnet-rpc.monad.xyz',
       'https://rpc.ankr.com/monad_testnet',
+      'https://testnet-rpc.monad.xyz',
       'https://rpc-testnet.monadinfra.com',
     ]
   : [RPC_URL];
