@@ -31,10 +31,20 @@ const SESSION_KEY_STORAGE = 'monadian_ephemeral_session_key';
 const USER_ADDRESS_STORAGE = 'monadian_user_address';
 const NATIVE_TRANSFER_GAS = 21000n;
 
+const sessionRpcTransport = http(undefined, {
+  retryCount: 4,
+  retryDelay: 500,
+});
+
 export const publicClient = createPublicClient({
   chain: monadTestnet,
-  transport: http(),
-  pollingInterval: 400,
+  ...(monadTestnet.id === 10143 ? { batch: { multicall: { wait: 25 } } } : {}),
+  transport: http(undefined, {
+    batch: { batchSize: 20, wait: 25 },
+    retryCount: 5,
+    retryDelay: 500,
+  }),
+  pollingInterval: 700,
 });
 
 export interface SessionKeyState {
@@ -419,7 +429,7 @@ export class SessionKeyManager {
     const sessionWalletClient = createWalletClient({
       account: this.sessionAccount,
       chain: monadTestnet,
-      transport: http(),
+      transport: sessionRpcTransport,
     });
 
     const hash = await sessionWalletClient.sendTransaction({
@@ -986,7 +996,7 @@ export class SessionKeyManager {
       const sessionWalletClient = createWalletClient({
         account: this.sessionAccount!,
         chain: monadTestnet,
-        transport: http(),
+        transport: sessionRpcTransport,
       });
 
       const gas = await estimateTightGas({
@@ -1048,7 +1058,7 @@ export class SessionKeyManager {
       const sessionWalletClient = createWalletClient({
         account: this.sessionAccount!,
         chain: monadTestnet,
-        transport: http(),
+        transport: sessionRpcTransport,
       });
 
       const gas = await estimateTightGas({
