@@ -71,6 +71,7 @@ jobs:
           forge script script/DeployMonadian.s.sol:DeployMonadian \
             --rpc-url "$RPC_URL" \
             --broadcast \
+            --slow \
             --private-key "$DEPLOYER_KEY"
 
       - name: Sync minimal ABIs & update web/src/abi/config.ts

@@ -59,12 +59,13 @@ if (broadcastPath) {
   const configFile = path.join(ROOT, 'web', 'src', 'abi', 'config.ts');
   let configSrc = fs.readFileSync(configFile, 'utf8');
 
-  const blockRegex = /export const CONTRACT_ADDRESSES = \{[\s\S]*?\} as const;/;
+  const blockRegex = /export const CONTRACT_ADDRESSES = \{[\s\S]*?\}(?:\s+as const)?;/;
   if (!blockRegex.test(configSrc)) {
     throw new Error(`Could not locate CONTRACT_ADDRESSES block in ${configFile}`);
   }
 
   const replacement = `export const CONTRACT_ADDRESSES = {
+  // Live Monad Testnet (Chain ID 10143) - Hardened Contracts
   combat: '${deployed.MonadianCombat}',
   vault: '${deployed.MonadianVault}',
   game: '${deployed.MonadianGame}',
