@@ -4,22 +4,23 @@
 > *The world's first 100% on-chain 16-player Block Blast Battle Royale powered by Monad's 400ms parallel execution.*
 
 [![Monad Testnet](https://img.shields.io/badge/Monad-Testnet%20(10143)-836ef9?style=for-the-badge&logo=ethereum)](https://testnet.monad.xyz)
-[![Solidity Tests](https://img.shields.io/badge/Foundry-28%2F28%20Passed-emerald?style=for-the-badge&logo=solidity)](contracts/)
+[![Solidity Tests](https://img.shields.io/badge/Foundry-57%2F57%20Passed-emerald?style=for-the-badge&logo=solidity)](contracts/)
+[![Security Audit](https://img.shields.io/badge/Audit%20%26%20Live%20E2E-6%2F6%20PASS-0ea5e9?style=for-the-badge)](docs/comprehensive-audit-and-e2e-report.md)
 [![FPS](https://img.shields.io/badge/Performance-120%20FPS%20Canvas-cyan?style=for-the-badge)](web/)
 [![EIP-7702](https://img.shields.io/badge/Session%20Key-EIP--7702%20Ready-amber?style=for-the-badge)](web/src/engine/sessionKey.ts)
 
 ---
 
-## 🚀 Live Deployment & Monad Testnet Contracts
+## 🚀 Live Deployment & Monad Testnet Contracts (Hardened v2)
 
 | Component | Link / Address | Status |
 |---|---|:---:|
 | **🌐 Live Web App** | [https://monadian.vercel.app](https://monadian.vercel.app) | Live on Vercel ✅ |
-| **📜 MonadianGame (Core)** | [`0xC9fC8beA27bB568105e36fc16FbA73Db7F6FA423`](https://testnet.monadexplorer.com/address/0xC9fC8beA27bB568105e36fc16FbA73Db7F6FA423) | **Verified (Exact Match)** ✅ |
-| **⚔️ MonadianCombat** | [`0xE8c07DDcC61C2880b89Edd6633F96F5210a0f64B`](https://testnet.monadexplorer.com/address/0xE8c07DDcC61C2880b89Edd6633F96F5210a0f64B) | **Verified (Exact Match)** ✅ |
-| **🏦 MonadianVault** | [`0xb84bAC0fD5bA009ecF6C414CDA481D3623E5333F`](https://testnet.monadexplorer.com/address/0xb84bAC0fD5bA009ecF6C414CDA481D3623E5333F) | **Verified (Exact Match)** ✅ |
-| **⛓️ Network** | Monad Testnet (`10143`) | RPC: `https://testnet-rpc.monad.xyz` |
-| **🎮 Active Demo Round** | `Round #1` | **Status: ACTIVE** on-chain |
+| **📜 MonadianGame v2 (Core)** | [`0xB03d1552aC660B0690AcA7Ee05f39E94D7bacC1f`](https://testnet.monadvision.com/address/0xB03d1552aC660B0690AcA7Ee05f39E94D7bacC1f) | **Verified (`exact_match`)** ✅ |
+| **⚔️ MonadianCombat v2** | [`0x67D35782de37130F20f626b63438277628Ce2fBd`](https://testnet.monadvision.com/address/0x67D35782de37130F20f626b63438277628Ce2fBd) | **Verified (`exact_match`)** ✅ |
+| **🏦 MonadianVault v2** | [`0x0711ff1B1Ef052a8DD984512563d6d3430d7FAe7`](https://testnet.monadvision.com/address/0x0711ff1B1Ef052a8DD984512563d6d3430d7FAe7) | **Verified (`exact_match`)** ✅ |
+| **⛓️ Network** | Monad Testnet (`10143`) | RPC: `https://rpc.ankr.com/monad_testnet` |
+| **🛡️ Audit & Live E2E Report** | [`docs/comprehensive-audit-and-e2e-report.md`](docs/comprehensive-audit-and-e2e-report.md) • [`docs/x-ray/x-ray.md`](docs/x-ray/x-ray.md) | **7 Skills + 6/6 Live E2E PASS** ✅ |
 
 ---
 
@@ -29,7 +30,7 @@
 ```bash
 cd contracts
 forge test -vvv
-# Output: 28 tests passed, 0 failed (100% pass rate in ~21ms)
+# Output: 57 tests passed, 0 failed (100% function coverage, 97.1% line coverage)
 ```
 
 ### 2. Run Web Frontend
@@ -87,7 +88,8 @@ contracts/
 │   ├── MonadianVault.sol     # Non-custodial escrow pool & prize split
 │   └── MonadianGame.sol      # Main orchestrator, lifecycle & elimination
 └── test/
-    └── *.t.sol                # 28 Unit Tests (100% Passed)
+    ├── *.t.sol                # 57 Unit, Security Regression & Fuzz Tests (100% Passed)
+    └── MonadianMedusa.sol     # Medusa Stateful Invariant Suite (4/4 Properties, 119k+ Calls)
 ```
 
 ---
