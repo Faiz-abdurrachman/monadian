@@ -45,7 +45,10 @@ import {
 import {
   claimMonadTestnetFaucet,
   isMonadTestnetActive,
+  FAUCET_AUTO_CLAIM_THRESHOLD_MON,
   FAUCET_LOW_BALANCE_THRESHOLD_MON,
+  hasAttemptedAutoFaucet,
+  markAutoFaucetAttempted,
   type FaucetClaimResult,
 } from './engine/faucet';
 import { useMonadianAuth } from './providers/AuthBridgeProvider';
@@ -333,6 +336,43 @@ export function App() {
     }
   };
 
+  /**
+   * Otomatis mengisi +0.25 MON gas Session Key saat masuk PvP jika saldo session < 0.025 MON
+   * dan dompet utama memiliki ruang cukup (>= extraReserveMon + 0.30 MON). Tidak pernah memblokir match bila ditolak.
+   */
+  const ensureSessionKeyGas = useCallback(
+    async (targetAddr?: Address | null, extraReserveMon = 0): Promise<boolean> => {
+      try {
+        const activeAddr = targetAddr ?? sessionEngine.getUserAddress();
+        if (!activeAddr) return false;
+        const [sessBal, mainBal] = await Promise.all([
+          sessionEngine.getSessionBalance().catch(() => ({ wei: 0n, mon: '0' })),
+          sessionEngine.getMainWalletBalance(activeAddr).catch(() => ({ wei: 0n, mon: '0' })),
+        ]);
+        const sessMon = Number(sessBal.mon);
+        const mainMon = Number(mainBal.mon);
+        if (sessMon >= 0.025) return true;
+        if (mainMon < extraReserveMon + 0.3) return false;
+
+        setIsFundingSession(true);
+        setTxNotice(
+          language === 'id'
+            ? '⚡ Mengisi otomatis +0.25 MON gas Session Key agar langkah PvP 0-popup (sisa bisa ditarik 100%)...'
+            : '⚡ Auto-funding +0.25 MON Session Key gas for 0-popup PvP moves (100% sweepable)...'
+        );
+        await sessionEngine.fundSessionKey('0.25');
+        await refreshOnChainBalances(activeAddr);
+        return true;
+      } catch (err: any) {
+        console.info('Auto-fund session gas skipped:', err?.shortMessage || err?.message || err);
+        return false;
+      } finally {
+        setIsFundingSession(false);
+      }
+    },
+    [language, refreshOnChainBalances]
+  );
+
   const handleSweepSessionGas = async () => {
     setIsSweepingGas(true);
     try {
@@ -552,6 +592,18 @@ export function App() {
         return;
       }
 
+      // Pastikan dompet terhubung lalu isi gas Session Key otomatis SEBELUM joinRound (agar tidak kena AFK_TIMEOUT 8s saat 1v1 auto-start)
+      let activeJoinAddr = sessionEngine.getUserAddress();
+      if (!activeJoinAddr) {
+        activeJoinAddr = await sessionEngine.connectWallet();
+        setUserAddress(activeJoinAddr);
+        setAuthMethod('wallet');
+      }
+      const gasReady = await ensureSessionKeyGas(
+        activeJoinAddr,
+        Number(roundInfo.entryFeeMon || '0')
+      );
+
       setTxNotice(
         language === 'id'
           ? `Menyetor tiket terverifikasi ${roundInfo.entryFeeMon} MON ke MonadianVault...`
@@ -595,14 +647,22 @@ export function App() {
         await enterOnChainMatch(parsedRoundId, updatedInfo.players, connectedAddr);
         setTxNotice(
           language === 'id'
-            ? `⚔️ Ronde #${parsedRoundId.toString()} LANGSUNG DIMULAI! Isi gas Session Key jika 0 MON agar langkah 0-popup berjalan.`
+            ? gasReady
+              ? `⚔️ Ronde #${parsedRoundId.toString()} LANGSUNG DIMULAI! Gas Session Key sudah siap (0-popup)!`
+              : `⚔️ Ronde #${parsedRoundId.toString()} LANGSUNG DIMULAI! Isi gas Session Key jika 0 MON agar langkah 0-popup berjalan.`
+            : gasReady
+            ? `⚔️ Round #${parsedRoundId.toString()} AUTO-STARTED! Session Key gas is ready (0-popup)!`
             : `⚔️ Round #${parsedRoundId.toString()} AUTO-STARTED! Fund Session Key if 0 MON for 0-popup moves.`
         );
       } else {
         setCurrentView('host');
         setTxNotice(
           language === 'id'
-            ? `🎉 Tiket terbayar & Session Key aktif! Ronde #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+            ? gasReady
+              ? `🎉 Tiket terbayar & gas Session Key siap otomatis! Ronde #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+              : `🎉 Tiket terbayar & Session Key aktif! Ronde #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+            : gasReady
+            ? `🎉 Entry paid & Session Key gas auto-funded! Round #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
             : `🎉 Entry paid & Session Key authorized! Round #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
         );
       }
@@ -616,7 +676,7 @@ export function App() {
       );
       setTimeout(() => setTxNotice(null), 4500);
     }
-  }, [language, enterOnChainMatch]);
+  }, [language, enterOnChainMatch, ensureSessionKeyGas]);
 
   // Inisialisasi Scoped Ephemeral Session Key & preview undangan URL (TANPA auto-trigger transaksi wallet!)
   useEffect(() => {
@@ -729,43 +789,91 @@ export function App() {
     }
   };
 
-  const handleClaimFaucet = async () => {
-    if (!userAddress) {
-      setTxNotice(
-        language === 'id'
-          ? 'Hubungkan akun Google atau Wallet terlebih dahulu.'
-          : 'Connect Google or Web3 Wallet first.'
-      );
-      setTimeout(() => setTxNotice(null), 3000);
+  const autoFaucetTriggeredRef = useRef<Set<string>>(new Set());
+
+  const handleClaimFaucet = useCallback(
+    async (isAuto = false) => {
+      if (!userAddress) {
+        if (!isAuto) {
+          setTxNotice(
+            language === 'id'
+              ? 'Hubungkan akun Google atau Wallet terlebih dahulu.'
+              : 'Connect Google or Web3 Wallet first.'
+          );
+          setTimeout(() => setTxNotice(null), 3000);
+        }
+        return;
+      }
+
+      setIsClaimingFaucet(true);
+      setFaucetResult(null);
+      if (isAuto) {
+        setTxNotice(
+          language === 'id'
+            ? '🎁 Akun baru terdeteksi! Mengklaim 1.0 MON Testnet otomatis...'
+            : '🎁 New wallet detected! Auto-claiming 1.0 free Testnet MON...'
+        );
+      } else {
+        sounds.playPickup();
+      }
+      try {
+        const result = await claimMonadTestnetFaucet(userAddress);
+        setFaucetResult(result);
+        if (result.ok) {
+          if (result.newBalanceMon) {
+            setMainBalanceMon(result.newBalanceMon);
+            setHasLoadedMainBalance(true);
+          }
+          await refreshOnChainBalances(userAddress);
+          sounds.playPickup();
+          setTxNotice(language === 'id' ? result.messageId : result.messageEn);
+          setTimeout(() => setTxNotice(null), 5500);
+        } else {
+          setTxNotice(language === 'id' ? result.messageId : result.messageEn);
+          setTimeout(() => setTxNotice(null), 5000);
+          if (result.shouldOpenFallback) {
+            setIsFaucetModalOpen(true);
+          }
+        }
+      } finally {
+        setIsClaimingFaucet(false);
+      }
+    },
+    [userAddress, language, refreshOnChainBalances]
+  );
+
+  // Zero-Click Onboarding: begitu akun baru (< 0.05 MON) terhubung di Monad Testnet 10143,
+  // langsung otomatis mengklaim 1.0 MON 1x per sesi tanpa user perlu klik tombol faucet!
+  useEffect(() => {
+    if (
+      currentView !== 'lobby' ||
+      !isTestnetFaucetAvailable ||
+      !userAddress ||
+      !hasLoadedMainBalance ||
+      isClaimingFaucet
+    ) {
       return;
     }
-
-    setIsClaimingFaucet(true);
-    setFaucetResult(null);
-    sounds.playPickup();
-    try {
-      const result = await claimMonadTestnetFaucet(userAddress);
-      setFaucetResult(result);
-      if (result.ok) {
-        if (result.newBalanceMon) {
-          setMainBalanceMon(result.newBalanceMon);
-          setHasLoadedMainBalance(true);
-        }
-        await refreshOnChainBalances(userAddress);
-        sounds.playPickup();
-        setTxNotice(language === 'id' ? result.messageId : result.messageEn);
-        setTimeout(() => setTxNotice(null), 5500);
-      } else {
-        setTxNotice(language === 'id' ? result.messageId : result.messageEn);
-        setTimeout(() => setTxNotice(null), 5000);
-        if (result.shouldOpenFallback) {
-          setIsFaucetModalOpen(true);
-        }
-      }
-    } finally {
-      setIsClaimingFaucet(false);
+    const bal = Number(mainBalanceMon);
+    if (!Number.isFinite(bal) || bal >= FAUCET_AUTO_CLAIM_THRESHOLD_MON) {
+      return;
     }
-  };
+    const addrLower = userAddress.toLowerCase();
+    if (autoFaucetTriggeredRef.current.has(addrLower) || hasAttemptedAutoFaucet(userAddress)) {
+      return;
+    }
+    autoFaucetTriggeredRef.current.add(addrLower);
+    markAutoFaucetAttempted(userAddress);
+    handleClaimFaucet(true);
+  }, [
+    currentView,
+    isTestnetFaucetAvailable,
+    userAddress,
+    hasLoadedMainBalance,
+    isClaimingFaucet,
+    mainBalanceMon,
+    handleClaimFaucet,
+  ]);
 
   const handleDisconnectWallet = () => {
     const wasGoogle = authMethod === 'google' || sessionEngine.getAuthMethod() === 'google';
@@ -1794,15 +1902,20 @@ export function App() {
       await sessionEngine.joinRound(roundId);
       const info = await sessionEngine.getRoundOnChainInfo(roundId);
       setJoinedPlayers(info.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`));
+      const hostGasReady = await ensureSessionKeyGas(connectedAddr, 0);
       await refreshOnChainBalances(connectedAddr);
 
       setTxNotice(
         language === 'id'
           ? isSponsored
-            ? `🎁 Arena Sponsor #${roundId.toString()} LIVE (Pot ${config.sponsorPotMon} MON, Tiket GRATIS)! | Tx: ${hash.slice(0, 8)}...`
+            ? `🎁 Arena Sponsor #${roundId.toString()} LIVE (Pot ${config.sponsorPotMon} MON, Tiket GRATIS)!${hostGasReady ? ' Gas Session Key siap!' : ''} | Tx: ${hash.slice(0, 8)}...`
+            : hostGasReady
+            ? `✅ Arena #${roundId.toString()} siap & gas Session Key terisi otomatis! Bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
             : `✅ Arena #${roundId.toString()} siap! Isi gas Session Key & bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
           : isSponsored
-          ? `🎁 Sponsored Arena #${roundId.toString()} LIVE (${config.sponsorPotMon} MON Pot, FREE Entry)! | Tx: ${hash.slice(0, 8)}...`
+          ? `🎁 Sponsored Arena #${roundId.toString()} LIVE (${config.sponsorPotMon} MON Pot, FREE Entry)!${hostGasReady ? ' Session gas ready!' : ''} | Tx: ${hash.slice(0, 8)}...`
+          : hostGasReady
+          ? `✅ Arena #${roundId.toString()} live & Session Key auto-funded! Share QR with rivals | Tx: ${hash.slice(0, 8)}...`
           : `✅ Arena #${roundId.toString()} live! Fund Session Key & share QR with rivals | Tx: ${hash.slice(0, 8)}...`
       );
       setTimeout(() => setTxNotice(null), 5000);
@@ -2037,7 +2150,7 @@ export function App() {
               isTestnetFaucetAvailable={isTestnetFaucetAvailable}
               isFaucetEligible={isFaucetEligible}
               isClaimingFaucet={isClaimingFaucet}
-              onClaimFaucet={handleClaimFaucet}
+              onClaimFaucet={() => handleClaimFaucet(false)}
               onOpenFaucetModal={() => setIsFaucetModalOpen(true)}
               claimableMon={claimableMon}
               isClaimingVault={isClaimingVault}
@@ -2498,7 +2611,7 @@ export function App() {
         mainBalanceMon={mainBalanceMon}
         isClaiming={isClaimingFaucet}
         lastResult={faucetResult}
-        onClaimAuto={handleClaimFaucet}
+        onClaimAuto={() => handleClaimFaucet(false)}
         onRefreshBalance={() => refreshOnChainBalances(userAddress)}
       />
     </div>

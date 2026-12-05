@@ -11,6 +11,7 @@ import { publicClient } from './sessionKey';
 
 export const MONAD_TESTNET_CHAIN_ID = 10143;
 export const MONAD_AUTO_FAUCET_URL = 'https://agents.devnads.com/v1/faucet';
+export const FAUCET_AUTO_CLAIM_THRESHOLD_MON = 0.05;
 export const FAUCET_LOW_BALANCE_THRESHOLD_MON = 0.5;
 export const FAUCET_MAX_ELIGIBLE_BALANCE_MON = 2.0;
 export const FAUCET_COOLDOWN_MS = 60_000;
@@ -88,6 +89,27 @@ export interface FaucetClaimResult {
 
 function getCooldownKey(address: string): string {
   return `monadian_faucet_last_claim_${address.toLowerCase()}`;
+}
+
+function getAutoAttemptKey(address: string): string {
+  return `monadian_auto_faucet_attempted_${address.toLowerCase()}`;
+}
+
+export function hasAttemptedAutoFaucet(address: string): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return false;
+    return window.sessionStorage.getItem(getAutoAttemptKey(address)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markAutoFaucetAttempted(address: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(getAutoAttemptKey(address), '1');
+    }
+  } catch {}
 }
 
 export function getFaucetCooldownRemainingSec(address: string): number {

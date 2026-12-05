@@ -105,6 +105,9 @@ flowchart TD
 
 ## 3. Prasyarat 2 Menit (Untuk Mengaktifkan Tombol Google di Live Vercel)
 
+> [!TIP]
+> **Panduan lengkap langkah-demi-langkah (termasuk checklist verifikasi & troubleshooting):** baca [**`docs/setup-google-login-and-vercel.md`**](./setup-google-login-and-vercel.md).
+
 > [!IMPORTANT]
 > Karena Google OAuth butuh App ID yang terikat ke domain `https://monadian.vercel.app`, siapkan 1 **Privy App ID gratis** (0 biaya, tidak perlu kartu kredit):
 > 1. Buka **[dashboard.privy.io](https://dashboard.privy.io/)** -> login -> **Create New App** (nama: `Monadian`).
