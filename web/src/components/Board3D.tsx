@@ -282,6 +282,7 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                   key={idx}
                   data-cell-index={idx}
                   data-occupied-cell="true"
+                  onClick={() => onCellClick?.(col, row)}
                   className={`relative w-full h-full rounded-full ${theme.bg} ${theme.glow} border-b-2 ${theme.borderBottom} flex items-center justify-center transition-all duration-150 overflow-hidden scale-100`}
                 >
                   {/* Glossy Reflection Glint Dot (Figma detail) */}

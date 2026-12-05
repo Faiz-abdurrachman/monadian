@@ -6,7 +6,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://testnet-rpc.monad.xyz wss://testnet-rpc.monad.xyz https://rpc-testnet.monadinfra.com wss://rpc-testnet.monadinfra.com https://rpc.ankr.com https://rpc.monad.xyz wss://rpc.monad.xyz; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://testnet-rpc.monad.xyz wss://testnet-rpc.monad.xyz https://rpc-testnet.monadinfra.com wss://rpc-testnet.monadinfra.com https://rpc.ankr.com https://rpc.monad.xyz wss://rpc.monad.xyz; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
         },
         {
           "key": "Cross-Origin-Opener-Policy",
