@@ -2,7 +2,7 @@ name: Security & Quality Gates
 
 on:
   push:
-    branches: [main, "fix/**", "feat/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -98,7 +98,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: google/osv-scanner-action/osv-scanner-action@v2
-        with:
-          scan-args: |-
-            --lockfile=web/package-lock.json
+      - name: Download & Run Official OSV-Scanner
+        run: |
+          curl -fsSL "https://github.com/google/osv-scanner/releases/latest/download/osv-scanner_linux_amd64" -o /tmp/osv-scanner
+          chmod +x /tmp/osv-scanner
+          /tmp/osv-scanner scan --lockfile=web/package-lock.json
