@@ -1073,8 +1073,8 @@ export function App() {
       setClearingCols(clearedColIndices);
 
       setTimeout(() => {
-        setBoard(newBoard);
-        setSabotageMask(currentSabotage & newBoard);
+        setBoard(newBoard | lastInboxMaskRef.current);
+        setSabotageMask((currentSabotage & newBoard) | lastInboxMaskRef.current);
 
         const postExplosionColors = [...nextCellColors];
         for (const r of clearedRowIndices) {
