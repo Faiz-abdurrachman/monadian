@@ -18,14 +18,16 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 NETWORK="testnet"
 DEPLOY_WEB=false
 SKIP_CHECKS=false
+VERIFY_CONTRACTS=false
 
 for arg in "$@"; do
   case "$arg" in
     testnet|mainnet) NETWORK="$arg" ;;
     --deploy-web) DEPLOY_WEB=true ;;
     --skip-checks) SKIP_CHECKS=true ;;
+    --verify) VERIFY_CONTRACTS=true ;;
     -h|--help)
-      echo "Usage: [FOUNDRY_ACCOUNT=<name>] ./scripts/release-monad.sh [testnet|mainnet] [--deploy-web] [--skip-checks]"
+      echo "Usage: [FOUNDRY_ACCOUNT=<name>] ./scripts/release-monad.sh [testnet|mainnet] [--verify] [--deploy-web] [--skip-checks]"
       exit 0
       ;;
     *)
@@ -119,6 +121,11 @@ verify_eq "Combat.gameContract()" "$(cast call "$COMBAT" "gameContract()(address
 verify_eq "Vault.gameContract()" "$(cast call "$VAULT" "gameContract()(address)" --rpc-url "$RPC_URL")" "$GAME"
 verify_eq "Game.COMBAT_MODULE()" "$(cast call "$GAME" "COMBAT_MODULE()(address)" --rpc-url "$RPC_URL")" "$COMBAT"
 verify_eq "Game.VAULT_MODULE()" "$(cast call "$GAME" "VAULT_MODULE()(address)" --rpc-url "$RPC_URL")" "$VAULT"
+
+if [ "$VERIFY_CONTRACTS" = true ]; then
+  echo "==> Verifying contract source code on Sourcify / MonadVision..."
+  bash "$ROOT_DIR/scripts/verify-monad.sh" "$NETWORK"
+fi
 
 echo "[5/5] Rebuilding frontend production bundle against newly deployed contracts..."
 npm --prefix "$ROOT_DIR/web" run build

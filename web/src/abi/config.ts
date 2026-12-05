@@ -18,8 +18,8 @@ export const monadTestnet = defineChain({
   },
   blockExplorers: {
     default: {
-      name: 'MonadExplorer',
-      url: 'https://testnet.monadexplorer.com',
+      name: 'MonadVision',
+      url: 'https://testnet.monadvision.com',
     },
   },
   testnet: true,

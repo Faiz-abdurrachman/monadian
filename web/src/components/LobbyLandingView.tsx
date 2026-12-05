@@ -35,6 +35,9 @@ interface LobbyLandingViewProps {
   isConnectingWallet?: boolean;
   onConnectWallet?: () => void;
   onDisconnectWallet?: () => void;
+  claimableMon?: string;
+  isClaimingVault?: boolean;
+  onClaimVaultBalance?: () => void;
 }
 
 export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
@@ -48,6 +51,9 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   isConnectingWallet,
   onConnectWallet,
   onDisconnectWallet,
+  claimableMon,
+  isClaimingVault,
+  onClaimVaultBalance,
 }) => {
   const { language } = useLanguage();
   const [copied, setCopied] = React.useState<boolean>(false);
@@ -124,6 +130,30 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
           </button>
         </div>
       </header>
+
+      {/* Vault Claimable Prize / Refund Banner (Pull-Over-Push Recovery) */}
+      {userAddress && claimableMon && Number(claimableMon) > 0 && onClaimVaultBalance && (
+        <div className="w-full max-w-[360px] sm:max-w-[380px] flex-shrink-0 p-2.5 my-1 rounded-2xl bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 border-2 border-amber-300 shadow-sm text-left flex items-center justify-between gap-2 z-20">
+          <div className="leading-tight">
+            <span className="text-[10px] font-comfortaa font-extrabold text-amber-800 block">
+              💰 {language === 'id' ? 'Saldo Siap Klaim di MonadianVault' : 'Claimable Vault Balance'}
+            </span>
+            <span className="text-[11px] font-comfortaa font-black text-[#241022]">
+              +{Number(claimableMon).toFixed(4)} MON
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClaimVaultBalance}
+            disabled={isClaimingVault}
+            className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer disabled:opacity-60"
+          >
+            {isClaimingVault
+              ? (language === 'id' ? 'MENGKLAIM...' : 'CLAIMING...')
+              : (language === 'id' ? 'KLAIM MON' : 'CLAIM MON')}
+          </button>
+        </div>
+      )}
 
       {/* Guest Invitation Banner (if scanned room QR link) */}
       {guestRoomInfo && (
