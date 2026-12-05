@@ -195,8 +195,8 @@ export function countBoardBits(board: bigint): number {
 }
 
 /**
- * Monad mengenakan biaya gas berdasarkan gas_limit (bukan gas_used).
- * Estimasi gas ketat + buffer 12% mencegah overpaying maupun fallback gas MetaMask yang membengkak.
+ * Monad mengenakan biaya gas berdasarkan gas_limit (bukan gas_used) dengan min base fee 100 gwei.
+ * Estimasi gas ketat (+8% buffer) mencegah overpaying maupun fallback gas MetaMask yang membengkak.
  */
 async function estimateTightGas(params: {
   address: Address;
@@ -208,9 +208,28 @@ async function estimateTightGas(params: {
 }): Promise<bigint | undefined> {
   try {
     const est = await publicClient.estimateContractGas(params as any);
-    return est + (est * 12n) / 100n;
+    return est + (est * 8n) / 100n;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Menghitung EIP-1559 fee cap ketat khusus Monad (max base fee step = 1/28 = 3.57%/blok).
+ * Menggunakan 1.15x gasPrice + 2 gwei alih-alih default viem 2.0x sehingga saldo Session Key
+ * bisa menjalankan ~2x lebih banyak langkah sebelum membutuhkan top-up.
+ */
+async function estimateTightFees(): Promise<{
+  maxFeePerGas?: bigint;
+  maxPriorityFeePerGas?: bigint;
+}> {
+  try {
+    const gasPrice = await publicClient.getGasPrice();
+    const maxPriorityFeePerGas = 2_000_000_000n; // 2 gwei
+    const maxFeePerGas = (gasPrice * 115n) / 100n + maxPriorityFeePerGas;
+    return { maxFeePerGas, maxPriorityFeePerGas };
+  } catch {
+    return {};
   }
 }
 
@@ -394,7 +413,7 @@ export class SessionKeyManager {
   /**
    * Mengisi saldo gas kecil ke ephemeral session key (explicit gas: 21000n sesuai aturan gas_limit Monad)
    */
-  public async fundSessionKey(amountMon: string = '0.03'): Promise<Hex> {
+  public async fundSessionKey(amountMon: string = '0.25'): Promise<Hex> {
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
     }
@@ -1013,13 +1032,16 @@ export class SessionKeyManager {
         transport: sessionRpcTransport,
       });
 
-      const gas = await estimateTightGas({
-        address: CONTRACT_ADDRESSES.game as Address,
-        abi: MonadianGameArtifact.abi,
-        functionName: 'makeMove',
-        args: [roundId, pieceSlot, x, y],
-        account: this.sessionAccount!.address,
-      });
+      const [gas, fees] = await Promise.all([
+        estimateTightGas({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'makeMove',
+          args: [roundId, pieceSlot, x, y],
+          account: this.sessionAccount!.address,
+        }),
+        estimateTightFees(),
+      ]);
 
       const hash = await sessionWalletClient.writeContract({
         address: CONTRACT_ADDRESSES.game as Address,
@@ -1027,6 +1049,8 @@ export class SessionKeyManager {
         functionName: 'makeMove',
         args: [roundId, pieceSlot, x, y],
         ...(gas ? { gas } : {}),
+        ...(fees.maxFeePerGas ? { maxFeePerGas: fees.maxFeePerGas } : {}),
+        ...(fees.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fees.maxPriorityFeePerGas } : {}),
       });
 
       // Tunggu konfirmasi 1 blok Monad (~0.3s) agar nonce berikutnya tidak bentrok aturan reserve balance
@@ -1075,13 +1099,16 @@ export class SessionKeyManager {
         transport: sessionRpcTransport,
       });
 
-      const gas = await estimateTightGas({
-        address: CONTRACT_ADDRESSES.game as Address,
-        abi: MonadianGameArtifact.abi,
-        functionName: 'fireWeapon',
-        args: [roundId, target, weapon, targetBitPosition],
-        account: this.sessionAccount!.address,
-      });
+      const [gas, fees] = await Promise.all([
+        estimateTightGas({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'fireWeapon',
+          args: [roundId, target, weapon, targetBitPosition],
+          account: this.sessionAccount!.address,
+        }),
+        estimateTightFees(),
+      ]);
 
       const hash = await sessionWalletClient.writeContract({
         address: CONTRACT_ADDRESSES.game as Address,
@@ -1089,6 +1116,8 @@ export class SessionKeyManager {
         functionName: 'fireWeapon',
         args: [roundId, target, weapon, targetBitPosition],
         ...(gas ? { gas } : {}),
+        ...(fees.maxFeePerGas ? { maxFeePerGas: fees.maxFeePerGas } : {}),
+        ...(fees.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fees.maxPriorityFeePerGas } : {}),
       });
 
       const receipt = await publicClient.waitForTransactionReceipt({ hash });

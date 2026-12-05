@@ -97,7 +97,7 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
   };
 
   const sessionGasNum = Number(sessionBalanceMon || '0');
-  const isSessionFunded = sessionGasNum >= 0.005;
+  const isSessionFunded = sessionGasNum >= 0.05;
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col justify-between items-center text-center select-none font-quicksand bg-gradient-to-b from-[#FFF5F7] via-[#FFF0F4] to-[#FFE4EC] text-[#241022] p-3 sm:p-5 overflow-y-auto scrollbar-none relative z-10">
@@ -188,7 +188,7 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
           >
             {isFundingSession
               ? (language === 'id' ? 'MENGISI...' : 'FUNDING...')
-              : (language === 'id' ? '+ ISI 0.03 MON' : '+ FUND 0.03 MON')}
+              : (language === 'id' ? '+ ISI 0.25 MON' : '+ FUND 0.25 MON')}
           </button>
         </div>
       )}

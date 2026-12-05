@@ -254,12 +254,12 @@ export function App() {
   const handleFundSessionKey = async () => {
     setIsFundingSession(true);
     try {
-      const hash = await sessionEngine.fundSessionKey('0.03');
+      const hash = await sessionEngine.fundSessionKey('0.25');
       await refreshOnChainBalances();
       setTxNotice(
         language === 'id'
-          ? `⚡ Gas Session Key +0.03 MON siap (21k gas)! Tx: ${hash.slice(0, 10)}...`
-          : `⚡ Session Key funded +0.03 MON (21k gas)! Tx: ${hash.slice(0, 10)}...`
+          ? `⚡ Gas Session Key +0.25 MON siap (21k gas)! Tx: ${hash.slice(0, 10)}...`
+          : `⚡ Session Key funded +0.25 MON (21k gas)! Tx: ${hash.slice(0, 10)}...`
       );
       setTimeout(() => setTxNotice(null), 4500);
     } catch (err: any) {
@@ -2127,7 +2127,7 @@ export function App() {
                     const afkRival = opponents.find(
                       (o) => o.isAlive && o.walletAddress && o.lastMoveTimestamp && nowSec > o.lastMoveTimestamp + 8
                     );
-                    const needsSessionGas = Number(sessionBalanceMon || '0') < 0.002;
+                    const needsSessionGas = Number(sessionBalanceMon || '0') < 0.025;
                     if (!needsSessionGas && !afkRival && timeLeft > 0) return null;
                     return (
                       <div className="w-full px-2 mt-1 flex items-center justify-center gap-1.5 flex-wrap">
@@ -2141,7 +2141,7 @@ export function App() {
                           >
                             ⚡ {isFundingSession
                               ? (language === 'id' ? 'Mengisi Gas...' : 'Funding Gas...')
-                              : (language === 'id' ? 'Isi Gas Session (+0.03 MON)' : 'Fund Session Gas (+0.03 MON)')}
+                              : (language === 'id' ? 'Isi Gas Session (+0.25 MON)' : 'Fund Session Gas (+0.25 MON)')}
                           </button>
                         )}
                         {afkRival && afkRival.walletAddress && (
