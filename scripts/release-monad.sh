@@ -61,12 +61,14 @@ echo "[2/5] Deploying hardened contracts to ${RPC_URL} (EIP-1559)..."
     forge script script/DeployMonadian.s.sol:DeployMonadian \
       --rpc-url "$RPC_URL" \
       --broadcast \
+      --slow \
       --account "$FOUNDRY_ACCOUNT"
   else
     echo "  (Tip: buat keystore permanen dengan 'cast wallet import monad-deployer --interactive')"
     forge script script/DeployMonadian.s.sol:DeployMonadian \
       --rpc-url "$RPC_URL" \
       --broadcast \
+      --slow \
       --interactive
   fi
 )

@@ -26,8 +26,8 @@ export const monadTestnet = defineChain({
 });
 
 export const CONTRACT_ADDRESSES = {
-  // Live Monad Testnet (Chain ID 10143)
-  combat: '0xE8c07DDcC61C2880b89Edd6633F96F5210a0f64B',
-  vault: '0xb84bAC0fD5bA009ecF6C414CDA481D3623E5333F',
-  game: '0xC9fC8beA27bB568105e36fc16FbA73Db7F6FA423',
-};
+  // Live Monad Testnet (Chain ID 10143) - Hardened Contracts
+  combat: '0x13b52c272f2c4bf0c4617e9079e3190b7925363f',
+  vault: '0xc7149cc165aaa6618b2fa01c2a60149453229366',
+  game: '0x7ef7dfd1855ed792cbcf8640e69b6879f9f8cf49',
+} as const;
