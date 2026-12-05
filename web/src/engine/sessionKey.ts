@@ -30,7 +30,10 @@ import MonadianCombatArtifact from '../abi/MonadianCombat.json';
 
 const SESSION_KEY_STORAGE = 'monadian_ephemeral_session_key';
 const USER_ADDRESS_STORAGE = 'monadian_user_address';
+const AUTH_METHOD_STORAGE = 'monadian_auth_method';
 const NATIVE_TRANSFER_GAS = 21000n;
+const MONAD_RESERVE_SETTLE_MS = 1_500;
+const MONAD_RESERVE_THRESHOLD_WEI = 10_000_000_000_000_000_000n; // 10 MON
 
 // Gunakan pool RPC resmi Monad (Foundation + Ankr + MonadInfra) tanpa JSON-RPC batch array
 // agar tidak terkena cap ketat 5 batches/s, sementara Multicall3 tetap menggabungkan readContract ke 1 eth_call.
@@ -68,6 +71,7 @@ export interface SessionKeyState {
 
 export interface OnChainRoundInfo {
   roundId: bigint;
+  creator: Address;
   entryFeeWei: bigint;
   entryFeeMon: string;
   maxPlayers: number;
@@ -112,20 +116,26 @@ export interface OnChainRoundSnapshot {
   champion: Address;
   startTime: number;
   durationSeconds: number;
+  weaponsEnabled: boolean;
+  winnerTakesAll: boolean;
+  blockNumber: number;
   blockTimestamp: number;
   players: Address[];
   selfState: OnChainPlayerState;
   selfHand: { pieces: number[]; used: boolean[] };
+  effectiveToxicMask: number;
   pendingInbox: bigint;
   pendingToxicCharges: number;
   pendingFrostActive: boolean;
   rivalStates: Record<string, OnChainPlayerState>;
   rivalInboxes: Record<string, bigint>;
+  rivalInboxStatuses: Record<string, OnChainInboxStatus>;
 }
 
 // In-memory fallback untuk ephemeral key (hilang otomatis saat tab ditutup)
 let memorySessionKey: Hex | null = null;
 let memoryUserAddress: Address | null = null;
+let memoryAuthMethod: WalletAuthMethod | null = null;
 
 function safeSessionGet(key: string): string | null {
   try {
@@ -135,7 +145,9 @@ function safeSessionGet(key: string): string | null {
   } catch (e) {
     console.warn('sessionStorage not accessible, using memory fallback:', e);
   }
-  return key === SESSION_KEY_STORAGE ? memorySessionKey : memoryUserAddress;
+  if (key === SESSION_KEY_STORAGE) return memorySessionKey;
+  if (key === AUTH_METHOD_STORAGE) return memoryAuthMethod;
+  return memoryUserAddress;
 }
 
 function safeSessionSet(key: string, value: string): void {
@@ -143,6 +155,8 @@ function safeSessionSet(key: string, value: string): void {
     memorySessionKey = value as Hex;
   } else if (key === USER_ADDRESS_STORAGE) {
     memoryUserAddress = value as Address;
+  } else if (key === AUTH_METHOD_STORAGE) {
+    memoryAuthMethod = value as WalletAuthMethod;
   }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -156,6 +170,7 @@ function safeSessionSet(key: string, value: string): void {
 function safeSessionRemove(key: string): void {
   if (key === SESSION_KEY_STORAGE) memorySessionKey = null;
   if (key === USER_ADDRESS_STORAGE) memoryUserAddress = null;
+  if (key === AUTH_METHOD_STORAGE) memoryAuthMethod = null;
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.removeItem(key);
@@ -182,6 +197,26 @@ function normalizePlayerState(raw: any): OnChainPlayerState {
 }
 
 /**
+ * Hitung bitmask 3-bit slot tangan yang dikutuk Toxic Hand (1:1 dengan MonadianGame._computeEffectiveToxicMask).
+ */
+export function computeEffectiveToxicMask(
+  usedMask: number,
+  storedToxicMask: number,
+  pendingToxicCharges: number
+): number {
+  let mask = storedToxicMask & (~usedMask & 0x07);
+  let remaining = pendingToxicCharges;
+  for (let i = 0; i < 3 && remaining > 0; i++) {
+    const slotBit = 1 << i;
+    if ((usedMask & slotBit) === 0 && (mask & slotBit) === 0) {
+      mask |= slotBit;
+      remaining--;
+    }
+  }
+  return mask;
+}
+
+/**
  * Hitung jumlah bit aktif (popcount) pada uint64 board untuk metrik beban papan lawan yang akurat.
  */
 export function countBoardBits(board: bigint): number {
@@ -194,9 +229,35 @@ export function countBoardBits(board: bigint): number {
   return count;
 }
 
+function isDeterministicContractError(err: any): boolean {
+  const name = String(err?.name || err?.cause?.name || '');
+  const msg = String(err?.shortMessage || err?.message || '').toLowerCase();
+  if (
+    name.includes('ContractFunctionRevertedError') ||
+    name.includes('ExecutionRevertedError') ||
+    name.includes('InsufficientFundsError')
+  ) {
+    return true;
+  }
+  return (
+    msg.includes('reverted') ||
+    msg.includes('insufficient funds') ||
+    msg.includes('collision detected') ||
+    msg.includes('round duration expired') ||
+    msg.includes('target not timed out') ||
+    msg.includes('target toxic inbox full') ||
+    msg.includes('weapons disabled') ||
+    msg.includes('insufficient mana') ||
+    msg.includes('not in matchmaking') ||
+    msg.includes('already joined') ||
+    msg.includes('lobby is full')
+  );
+}
+
 /**
  * Monad mengenakan biaya gas berdasarkan gas_limit (bukan gas_used) dengan min base fee 100 gwei.
  * Estimasi gas ketat (+8% buffer) mencegah overpaying maupun fallback gas MetaMask yang membengkak.
+ * Error revert deterministik WAJIB dilempar ulang agar tidak mengirim transaksi gagal yang membakar gas_limit!
  */
 async function estimateTightGas(params: {
   address: Address;
@@ -209,7 +270,10 @@ async function estimateTightGas(params: {
   try {
     const est = await publicClient.estimateContractGas(params as any);
     return est + (est * 8n) / 100n;
-  } catch {
+  } catch (err: any) {
+    if (isDeterministicContractError(err)) {
+      throw err;
+    }
     return undefined;
   }
 }
@@ -244,6 +308,9 @@ export class SessionKeyManager {
   // Antrean sekuensial untuk mencegah bentrok nonce & throttle reserve balance (< 10 MON) Monad
   private sessionTxQueue: Promise<unknown> = Promise.resolve();
   private inFlightSessionTxCount = 0;
+  private mutationSeq = 0;
+  private lastMainTxAt = 0;
+  private lastSessionTxAt = 0;
 
   constructor() {
     try {
@@ -253,6 +320,10 @@ export class SessionKeyManager {
     } catch {}
 
     try {
+      const savedMethod = safeSessionGet(AUTH_METHOD_STORAGE);
+      if (savedMethod === 'google' || savedMethod === 'wallet') {
+        this.authMethod = savedMethod;
+      }
       this.loadOrCreateSessionKey();
     } catch (e) {
       console.warn('SessionKeyManager startup fallback:', e);
@@ -261,6 +332,22 @@ export class SessionKeyManager {
 
   public hasPendingSessionTx(): boolean {
     return this.inFlightSessionTxCount > 0;
+  }
+
+  public getMutationSeq(): number {
+    return this.mutationSeq;
+  }
+
+  private async waitReserveBalanceSettle(lastTxAt: number, senderAddress?: Address | null): Promise<void> {
+    if (lastTxAt <= 0) return;
+    const elapsed = Date.now() - lastTxAt;
+    if (elapsed >= MONAD_RESERVE_SETTLE_MS) return;
+    // Hanya perlukan jeda k=3 blok jika akun berada di bawah batas reserve balance 10 MON
+    if (senderAddress) {
+      const bal = await publicClient.getBalance({ address: senderAddress }).catch(() => 0n);
+      if (bal >= MONAD_RESERVE_THRESHOLD_WEI) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, MONAD_RESERVE_SETTLE_MS - elapsed));
   }
 
   public loadOrCreateSessionKey(): SessionKeyState {
@@ -293,6 +380,11 @@ export class SessionKeyManager {
 
   public getAuthMethod(): WalletAuthMethod | null {
     if (this.authMethod) return this.authMethod;
+    const saved = safeSessionGet(AUTH_METHOD_STORAGE);
+    if (saved === 'google' || saved === 'wallet') {
+      this.authMethod = saved;
+      return saved;
+    }
     return this.getUserAddress() ? 'wallet' : null;
   }
 
@@ -305,6 +397,7 @@ export class SessionKeyManager {
     this.userAddress = address;
     this.authMethod = method;
     safeSessionSet(USER_ADDRESS_STORAGE, address);
+    safeSessionSet(AUTH_METHOD_STORAGE, method);
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
     }
@@ -316,11 +409,33 @@ export class SessionKeyManager {
       this.authMethod = null;
       this.userAddress = null;
       safeSessionRemove(USER_ADDRESS_STORAGE);
+      safeSessionRemove(AUTH_METHOD_STORAGE);
     }
+  }
+
+  /**
+   * Sinkronisasi pergantian akun pada injected wallet (accountsChanged) tanpa mengganggu sesi Google.
+   */
+  public syncInjectedAccount(nextAddress: Address | null): void {
+    if (this.authMethod === 'google') return;
+    if (!nextAddress) {
+      this.userAddress = null;
+      this.authMethod = null;
+      this.registeredRounds.clear();
+      safeSessionRemove(USER_ADDRESS_STORAGE);
+      safeSessionRemove(AUTH_METHOD_STORAGE);
+      return;
+    }
+    this.userAddress = nextAddress;
+    this.authMethod = 'wallet';
+    safeSessionSet(USER_ADDRESS_STORAGE, nextAddress);
+    safeSessionSet(AUTH_METHOD_STORAGE, 'wallet');
   }
 
   private getActiveEthereumProvider(): any | null {
     if (this.customProvider) return this.customProvider;
+    // Jangan fallback diam-diam ke window.ethereum jika user memilih login Google (tunggu Privy hydrate)
+    if (this.getAuthMethod() === 'google') return null;
     if (typeof window !== 'undefined' && (window as unknown as { ethereum?: any }).ethereum) {
       return (window as unknown as { ethereum: any }).ethereum;
     }
@@ -333,7 +448,10 @@ export class SessionKeyManager {
     this.userAddress = null;
     this.sessionAccount = null;
     this.registeredRounds.clear();
+    this.lastMainTxAt = 0;
+    this.lastSessionTxAt = 0;
     safeSessionRemove(USER_ADDRESS_STORAGE);
+    safeSessionRemove(AUTH_METHOD_STORAGE);
     safeSessionRemove(SESSION_KEY_STORAGE);
   }
 
@@ -370,6 +488,7 @@ export class SessionKeyManager {
     this.authMethod = 'wallet';
     this.userAddress = account;
     safeSessionSet(USER_ADDRESS_STORAGE, account);
+    safeSessionSet(AUTH_METHOD_STORAGE, 'wallet');
 
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
@@ -466,30 +585,43 @@ export class SessionKeyManager {
   }
 
   /**
-   * Mengisi saldo gas kecil ke ephemeral session key (explicit gas: 21000n sesuai aturan gas_limit Monad)
+   * Mengisi saldo gas kecil ke ephemeral session key (explicit gas: 21000n sesuai aturan gas_limit Monad).
+   * Menjaga aturan Reserve Balance (< 10 MON, k=3 blok) dan Async Execution (D=3 blok untuk akun baru).
    */
   public async fundSessionKey(amountMon: string = '0.25'): Promise<Hex> {
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
     }
     const walletClient = await this.getConnectedWalletClient();
+    const sessionAddr = this.sessionAccount!.address;
+    const [preSessionBal] = await Promise.all([
+      publicClient.getBalance({ address: sessionAddr }).catch(() => 0n),
+      this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress),
+    ]);
     const value = parseEther(amountMon);
 
     const hash = await walletClient.sendTransaction({
-      to: this.sessionAccount!.address,
+      to: sessionAddr,
       value,
       gas: NATIVE_TRANSFER_GAS,
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Top-up gas session key gagal di on-chain');
+    }
+
+    // Jika session key sebelumnya kosong (0 MON), tunggu settle Async Execution Monad (D=3 blok)
+    if (preSessionBal === 0n) {
+      await new Promise((resolve) => setTimeout(resolve, MONAD_RESERVE_SETTLE_MS));
     }
     return hash;
   }
 
   /**
-   * Menarik sisa gas dari ephemeral session key kembali ke dompet utama (explicit gas: 21000n)
+   * Menarik sisa gas dari ephemeral session key kembali ke dompet utama (explicit gas: 21000n).
+   * Masuk antrean sequential sessionTxQueue + jeda reserve balance agar tidak bentrok dengan makeMove terakhir.
    */
   public async sweepSessionKeyGas(): Promise<Hex> {
     if (!this.sessionAccount) {
@@ -500,38 +632,45 @@ export class SessionKeyManager {
       throw new Error('Hubungkan dompet utama terlebih dahulu untuk menerima sisa gas.');
     }
 
-    const [balance, gasPrice] = await Promise.all([
-      publicClient.getBalance({ address: this.sessionAccount.address }),
-      publicClient.getGasPrice(),
-    ]);
+    return this.enqueueSessionTx(async () => {
+      const sessionAddr = this.sessionAccount!.address;
+      await this.waitReserveBalanceSettle(this.lastSessionTxAt, sessionAddr);
 
-    // Tambah margin tipis 20% pada gasPrice untuk fluktuasi base fee EIP-1559
-    const maxFeePerGas = gasPrice + (gasPrice * 20n) / 100n;
-    const feeReserve = NATIVE_TRANSFER_GAS * maxFeePerGas;
+      const [balance, gasPrice] = await Promise.all([
+        publicClient.getBalance({ address: sessionAddr }),
+        publicClient.getGasPrice(),
+      ]);
 
-    if (balance <= feeReserve) {
-      throw new Error('Saldo sisa gas terlalu kecil untuk menutup biaya transfer 21.000 gas.');
-    }
+      const maxPriorityFeePerGas = 2_000_000_000n; // 2 gwei
+      const maxFeePerGas = gasPrice + (gasPrice * 20n) / 100n + maxPriorityFeePerGas;
+      const feeReserve = NATIVE_TRANSFER_GAS * maxFeePerGas;
 
-    const sendValue = balance - feeReserve;
-    const sessionWalletClient = createWalletClient({
-      account: this.sessionAccount,
-      chain: monadTestnet,
-      transport: sessionRpcTransport,
+      if (balance <= feeReserve) {
+        throw new Error('Saldo sisa gas terlalu kecil untuk menutup biaya transfer 21.000 gas.');
+      }
+
+      const sendValue = balance - feeReserve;
+      const sessionWalletClient = createWalletClient({
+        account: this.sessionAccount!,
+        chain: monadTestnet,
+        transport: sessionRpcTransport,
+      });
+
+      const hash = await sessionWalletClient.sendTransaction({
+        to: target,
+        value: sendValue,
+        gas: NATIVE_TRANSFER_GAS,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
+      });
+
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      this.lastSessionTxAt = Date.now();
+      if (receipt.status !== 'success') {
+        throw new Error('Penarikan sisa gas session key gagal');
+      }
+      return hash;
     });
-
-    const hash = await sessionWalletClient.sendTransaction({
-      to: target,
-      value: sendValue,
-      gas: NATIVE_TRANSFER_GAS,
-      maxFeePerGas,
-    });
-
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
-    if (receipt.status !== 'success') {
-      throw new Error('Penarikan sisa gas session key gagal');
-    }
-    return hash;
   }
 
   // --- CANONICAL ON-CHAIN READERS ---
@@ -541,7 +680,7 @@ export class SessionKeyManager {
       throw new Error('ID ronde tidak valid');
     }
 
-    const [cfgRaw, statusRaw, playersRaw, prizePoolRaw] = await Promise.all([
+    const [cfgRaw, statusRaw, creatorRaw, playersRaw, prizePoolRaw] = await Promise.all([
       publicClient.readContract({
         address: CONTRACT_ADDRESSES.game as Address,
         abi: MonadianGameArtifact.abi,
@@ -554,6 +693,12 @@ export class SessionKeyManager {
         functionName: 'roundStatuses',
         args: [roundId],
       }) as Promise<number>,
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'roundCreators',
+        args: [roundId],
+      }) as Promise<Address>,
       publicClient.readContract({
         address: CONTRACT_ADDRESSES.game as Address,
         abi: MonadianGameArtifact.abi,
@@ -573,6 +718,7 @@ export class SessionKeyManager {
 
     return {
       roundId,
+      creator: creatorRaw,
       entryFeeWei,
       entryFeeMon: formatEther(entryFeeWei),
       maxPlayers: Number(cfgRaw[1]),
@@ -652,6 +798,7 @@ export class SessionKeyManager {
       playersRaw,
       selfStateRaw,
       selfHand,
+      storedToxicMaskRaw,
       inboxStatus,
       latestBlock,
     ] = await Promise.all([
@@ -687,44 +834,62 @@ export class SessionKeyManager {
       }) as Promise<Address[]>,
       this.getPlayerStateTyped(roundId, selfAddress),
       this.getHandPieces(roundId, selfAddress),
+      publicClient.readContract({
+        address: CONTRACT_ADDRESSES.game as Address,
+        abi: MonadianGameArtifact.abi,
+        functionName: 'playerToxicSlotMask',
+        args: [roundId, selfAddress],
+      }) as Promise<number | bigint>,
       this.getInboxStatus(roundId, selfAddress),
       publicClient.getBlock({ blockTag: 'latest' }),
     ]);
 
     const rivalAddresses = playersRaw.filter((a) => a.toLowerCase() !== selfAddress.toLowerCase());
     const rivalEntries = await Promise.all(
-      rivalAddresses.map(
-        async (addr) =>
-          [
-            addr,
-            await this.getPlayerStateTyped(roundId, addr),
-            await this.getPendingInbox(roundId, addr),
-          ] as const
-      )
+      rivalAddresses.map(async (addr) => {
+        const [st, rInbox] = await Promise.all([
+          this.getPlayerStateTyped(roundId, addr),
+          this.getInboxStatus(roundId, addr),
+        ]);
+        return [addr, st, rInbox] as const;
+      })
     );
 
     const rivalStates: Record<string, OnChainPlayerState> = {};
     const rivalInboxes: Record<string, bigint> = {};
-    for (const [addr, st, inbox] of rivalEntries) {
+    const rivalInboxStatuses: Record<string, OnChainInboxStatus> = {};
+    for (const [addr, st, rInbox] of rivalEntries) {
       const key = addr.toLowerCase();
       rivalStates[key] = st;
-      rivalInboxes[key] = inbox;
+      rivalInboxes[key] = rInbox.stones;
+      rivalInboxStatuses[key] = rInbox;
     }
+
+    const effectiveToxicMask = computeEffectiveToxicMask(
+      selfStateRaw.usedPiecesMask,
+      Number(storedToxicMaskRaw ?? 0),
+      inboxStatus.toxicCharges
+    );
 
     return {
       status: Number(statusRaw),
       champion: championRaw,
       startTime: Number(startTimeRaw),
       durationSeconds: Number(cfgRaw[2]),
+      weaponsEnabled: Boolean(cfgRaw[3]),
+      winnerTakesAll: Boolean(cfgRaw[4]),
+      blockNumber: Number(latestBlock.number ?? 0n),
       blockTimestamp: Number(latestBlock.timestamp),
       players: playersRaw,
       selfState: selfStateRaw,
       selfHand,
+      effectiveToxicMask,
       pendingInbox: inboxStatus.stones,
       pendingToxicCharges: inboxStatus.toxicCharges,
       pendingFrostActive: inboxStatus.frostActive,
       rivalStates,
       rivalInboxes,
+      rivalInboxStatuses,
     };
   }
 
@@ -789,6 +954,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi createRound gagal di on-chain');
     }
@@ -810,6 +976,7 @@ export class SessionKeyManager {
   public async depositSponsorBounty(roundId: bigint, amountMon: string): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
     const value = parseEther(amountMon);
 
     const gas = await estimateTightGas({
@@ -831,6 +998,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi depositSponsorBounty gagal di on-chain');
     }
@@ -844,11 +1012,13 @@ export class SessionKeyManager {
     }
 
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
     }
 
-    const sessionExpiry = BigInt(Math.floor(Date.now() / 1000) + 3600);
+    // 55 menit (3300s) memberi margin 300 detik terhadap clock skew vs MAX_SESSION_TTL = 3600s on-chain (FE-C1)
+    const sessionExpiry = BigInt(Math.floor(Date.now() / 1000) + 3300);
     const sessionAddr = this.sessionAccount!.address;
 
     const gas = await estimateTightGas({
@@ -870,6 +1040,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi joinRoundWithSession gagal di on-chain');
     }
@@ -899,6 +1070,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi startRound gagal di on-chain');
     }
@@ -926,6 +1098,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi cancelRound gagal di on-chain');
     }
@@ -954,6 +1127,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi claimTimeout gagal di on-chain');
     }
@@ -981,6 +1155,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi endRoundByTimer gagal di on-chain');
     }
@@ -1011,6 +1186,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi claimPrize gagal dieksekusi di on-chain');
     }
@@ -1043,6 +1219,7 @@ export class SessionKeyManager {
     });
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi claimSponsorRefund gagal dieksekusi di on-chain');
     }
@@ -1054,10 +1231,12 @@ export class SessionKeyManager {
 
   private enqueueSessionTx<T>(task: () => Promise<T>): Promise<T> {
     this.inFlightSessionTxCount += 1;
+    this.mutationSeq += 1;
     const next = this.sessionTxQueue.then(task, task);
     this.sessionTxQueue = next.catch(() => {});
     return next.finally(() => {
       this.inFlightSessionTxCount = Math.max(0, this.inFlightSessionTxCount - 1);
+      this.mutationSeq += 1;
     });
   }
 
@@ -1078,7 +1257,7 @@ export class SessionKeyManager {
     return this.enqueueSessionTx(async () => {
       const balance = await publicClient.getBalance({ address: this.sessionAccount!.address });
       if (balance === 0n) {
-        throw new Error('Saldo gas session key 0 MON — isi gas tipis (0.03 MON) di lobi untuk 0-popup');
+        throw new Error('Saldo gas session key 0 MON — isi gas tipis (0.25 MON) di lobi untuk 0-popup');
       }
 
       const sessionWalletClient = createWalletClient({
@@ -1110,6 +1289,7 @@ export class SessionKeyManager {
 
       // Tunggu konfirmasi 1 blok Monad (~0.3s) agar nonce berikutnya tidak bentrok aturan reserve balance
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      this.lastSessionTxAt = Date.now();
       if (receipt.status !== 'success') {
         throw new Error('Langkah makeMove ditolak on-chain (kemungkinan tabrakan Glitch Stone)');
       }
@@ -1176,6 +1356,7 @@ export class SessionKeyManager {
       });
 
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      this.lastSessionTxAt = Date.now();
       if (receipt.status !== 'success') {
         throw new Error('Tembakan fireWeapon ditolak on-chain');
       }

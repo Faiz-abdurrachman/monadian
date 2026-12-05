@@ -57,6 +57,9 @@ interface LobbyLandingViewProps {
   sponsorRefundInfo?: { roundId: string; amountMon: string } | null;
   isClaimingSponsorRefund?: boolean;
   onClaimSponsorRefund?: () => void;
+  sessionBalanceMon?: string;
+  isSweepingGas?: boolean;
+  onSweepSessionGas?: () => void;
 }
 
 const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -109,11 +112,15 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   sponsorRefundInfo,
   isClaimingSponsorRefund,
   onClaimSponsorRefund,
+  sessionBalanceMon = '0',
+  isSweepingGas = false,
+  onSweepSessionGas,
 }) => {
   const { language } = useLanguage();
   const [copied, setCopied] = React.useState<boolean>(false);
 
   const numericMainBalance = Number.isFinite(Number(mainBalanceMon)) ? Number(mainBalanceMon) : 0;
+  const numericSessionBalance = Number.isFinite(Number(sessionBalanceMon)) ? Number(sessionBalanceMon) : 0;
 
   const handleStartClassic = () => {
     sounds.playPickup();
@@ -274,6 +281,31 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
         </div>
       )}
 
+      {/* Leftover Session Key Gas Recovery Banner (FE-M1) */}
+      {userAddress && numericSessionBalance > 0.003 && onSweepSessionGas && (
+        <div className="w-full max-w-[360px] sm:max-w-[380px] flex-shrink-0 p-2.5 my-1 rounded-2xl bg-gradient-to-r from-slate-100 via-white to-slate-100 border-2 border-slate-200 shadow-sm text-left flex items-center justify-between gap-2 z-20">
+          <div className="leading-tight min-w-0">
+            <span className="text-[10px] font-comfortaa font-extrabold text-slate-700 block truncate">
+              ⚡ {language === 'id' ? 'Sisa Gas Session Key Tersedia' : 'Leftover Session Key Gas'}
+            </span>
+            <span className="text-[11px] font-comfortaa font-black text-[#241022]">
+              {numericSessionBalance.toFixed(4)} MON
+            </span>
+          </div>
+          <button
+            type="button"
+            data-lobby-sweep-gas-btn
+            onClick={onSweepSessionGas}
+            disabled={isSweepingGas}
+            className="py-1.5 px-3 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer disabled:opacity-60 flex-shrink-0"
+          >
+            {isSweepingGas
+              ? (language === 'id' ? 'MENARIK...' : 'SWEEPING...')
+              : (language === 'id' ? '↩ TARIK GAS' : '↩ SWEEP GAS')}
+          </button>
+        </div>
+      )}
+
       {/* Guest Invitation Banner (if scanned room QR link) */}
       {guestRoomInfo && (
         <div className="w-full max-w-[360px] sm:max-w-[380px] flex-shrink-0 p-2.5 my-1 rounded-2xl bg-gradient-to-r from-pink-100 via-rose-50 to-pink-100 border-2 border-[#FBCFE8] shadow-sm text-left flex items-center justify-between gap-2 z-20 animate-pulse">
@@ -282,7 +314,13 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
               🌸 {language === 'id' ? `Undangan Room #${guestRoomInfo.roomCode}` : `Room #${guestRoomInfo.roomCode} Invite`}
             </span>
             <span className="text-[9px] text-[#574144]">
-              {language === 'id' ? `Pot Hadiah: ${guestRoomInfo.pot} MON` : `Prize Pot: ${guestRoomInfo.pot} MON`}
+              {guestRoomInfo.mode === 'sponsored'
+                ? (language === 'id'
+                    ? `Masuk Gratis • Pot Sponsor: ${guestRoomInfo.pot} MON`
+                    : `Free Entry • Sponsor Pot: ${guestRoomInfo.pot} MON`)
+                : (language === 'id'
+                    ? `Tiket Masuk: ${guestRoomInfo.pot} MON`
+                    : `Entry Fee: ${guestRoomInfo.pot} MON`)}
             </span>
           </div>
           <button

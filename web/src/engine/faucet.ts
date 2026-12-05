@@ -137,6 +137,8 @@ export function isMonadTestnetActive(): boolean {
   return monadTestnet.id === MONAD_TESTNET_CHAIN_ID;
 }
 
+const inFlightClaims = new Map<string, Promise<FaucetClaimResult>>();
+
 export async function claimMonadTestnetFaucet(address: string): Promise<FaucetClaimResult> {
   if (!address || !isAddress(address)) {
     return {
@@ -148,6 +150,20 @@ export async function claimMonadTestnetFaucet(address: string): Promise<FaucetCl
     };
   }
 
+  const key = address.toLowerCase();
+  const existing = inFlightClaims.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const task = executeClaimMonadTestnetFaucet(address as Address).finally(() => {
+    inFlightClaims.delete(key);
+  });
+  inFlightClaims.set(key, task);
+  return task;
+}
+
+async function executeClaimMonadTestnetFaucet(typedAddress: Address): Promise<FaucetClaimResult> {
   if (!isMonadTestnetActive()) {
     return {
       ok: false,
@@ -157,8 +173,6 @@ export async function claimMonadTestnetFaucet(address: string): Promise<FaucetCl
       shouldOpenFallback: false,
     };
   }
-
-  const typedAddress = address as Address;
 
   // Guard 1: Cegah spam klaim bila saldo sudah cukup banyak (>= 2.0 MON)
   try {
@@ -217,29 +231,36 @@ export async function claimMonadTestnetFaucet(address: string): Promise<FaucetCl
     }
 
     if (!response.ok) {
-      const rawErr =
+      const rawErrUnsanitized =
         typeof payload?.message === 'string'
           ? payload.message
           : typeof payload?.error === 'string'
           ? payload.error
           : `HTTP ${response.status}`;
+      // Sanitasi pesan error pihak ketiga: hanya karakter ASCII aman cetak & maksimal 64 karakter
+      const safeErr =
+        rawErrUnsanitized.replace(/[^\x20-\x7E]/g, '').trim().slice(0, 64) || `HTTP ${response.status}`;
 
       const isRateLimited =
         response.status === 429 ||
-        rawErr.toLowerCase().includes('rate') ||
-        rawErr.toLowerCase().includes('limit') ||
-        rawErr.toLowerCase().includes('already') ||
-        rawErr.toLowerCase().includes('cooldown');
+        safeErr.toLowerCase().includes('rate') ||
+        safeErr.toLowerCase().includes('limit') ||
+        safeErr.toLowerCase().includes('already') ||
+        safeErr.toLowerCase().includes('cooldown');
+
+      if (isRateLimited) {
+        recordFaucetClaimTimestamp(typedAddress);
+      }
 
       return {
         ok: false,
         errorCode: isRateLimited ? 'RATE_LIMITED' : 'FAUCET_ERROR',
         messageId: isRateLimited
           ? 'Faucet otomatis sedang mencapai batas klaim sementara. Salin alamatmu & klaim lewat faucet resmi cadangan di bawah!'
-          : `Faucet otomatis sedang sibuk (${rawErr.slice(0, 80)}). Gunakan faucet cadangan di bawah ya!`,
+          : `Faucet otomatis sedang sibuk (${safeErr}). Gunakan faucet cadangan di bawah ya!`,
         messageEn: isRateLimited
           ? 'Auto-faucet hit a temporary rate limit. Copy your address & claim via one of the official backup faucets below!'
-          : `Auto-faucet is temporarily busy (${rawErr.slice(0, 80)}). Please use a backup faucet below!`,
+          : `Auto-faucet is temporarily busy (${safeErr}). Please use a backup faucet below!`,
         shouldOpenFallback: true,
       };
     }
@@ -256,16 +277,17 @@ export async function claimMonadTestnetFaucet(address: string): Promise<FaucetCl
       await publicClient
         .waitForTransactionReceipt({ hash: txHash, timeout: 25_000 })
         .catch(() => null);
-      // Monad Async Execution rule: beri jeda aman 1.5s agar state akun baru settled sebelum tx pertama
-      await new Promise((resolve) => setTimeout(resolve, MONAD_ASYNC_SETTLE_MS));
     }
+    // Monad Async Execution rule (D=3 blocks): selalu beri jeda aman 1.5s meski txHash tidak dikirim payload
+    await new Promise((resolve) => setTimeout(resolve, MONAD_ASYNC_SETTLE_MS));
 
     const updatedWei = await publicClient.getBalance({ address: typedAddress }).catch(() => 0n);
     const updatedMon = formatEther(updatedWei);
-    const amountStr =
+    const rawAmount =
       typeof payload?.amount === 'string' || typeof payload?.amount === 'number'
-        ? String(payload.amount)
-        : '1.0';
+        ? String(payload.amount).trim()
+        : '';
+    const amountStr = /^\d{1,4}(\.\d{1,6})?$/.test(rawAmount) ? rawAmount : '1.0';
 
     return {
       ok: true,

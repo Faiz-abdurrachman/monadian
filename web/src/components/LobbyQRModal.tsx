@@ -17,9 +17,9 @@ export const LobbyQRModal: React.FC<LobbyQRModalProps> = ({ isOpen, onClose }) =
   const envBase = (import.meta as any).env?.VITE_PUBLIC_APP_URL as string | undefined;
   const currentUrl =
     envBase && envBase.startsWith('http')
-      ? envBase
+      ? envBase.replace(/\/$/, '')
       : typeof window !== 'undefined'
-      ? window.location.href
+      ? window.location.origin
       : 'http://localhost:3000';
 
   useEffect(() => {

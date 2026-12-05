@@ -16,8 +16,9 @@ regex = '''(?i)(mnemonic|seed[_-]?phrase)\s*[:=]\s*["'][a-z]+(\s+[a-z]+){11,23}[
 tags = ["mnemonic", "web3"]
 
 [allowlist]
-description = "Allowlist Foundry vendored dependencies and local Anvil test addresses"
+description = "Allowlist Foundry vendored dependencies, node_modules, and gitignored Vite build output"
 paths = [
   '''contracts/lib/.*''',
   '''web/node_modules/.*''',
+  '''web/dist/.*''',
 ]

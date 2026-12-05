@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {PlayerState, RoundConfig, RoundStatus, AttackType, SessionAuth} from "./Structs.sol";
 import {MonadianPieces} from "./MonadianPieces.sol";
 import {IMonadianCombat} from "./interfaces/IMonadianCombat.sol";
@@ -14,7 +14,7 @@ import {IMonadianGame} from "./interfaces/IMonadianGame.sol";
  *         Menerapkan penyimpanan papan uint64, logika bitwise collision & line clears,
  *         Mempool Mana engine, scoped ephemeral session keys, serta matchmaking & refund aman.
  */
-contract MonadianGame is IMonadianGame, ReentrancyGuard {
+contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
     uint64 private constant ROW_MASK = 0xFF;
     uint64 private constant COL_MASK = 0x0101010101010101;
     uint32 public constant AFK_TIMEOUT = 8 seconds;
@@ -105,6 +105,9 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
         PlayerState storage state = playerStates[roundId][msg.sender];
         require(!state.isAlive && state.lastMoveTimestamp == 0, "Already joined");
 
+        // Pastikan msg.sender tidak mewarisi binding SessionAuth lama sebelum bergabung
+        delete roundSessionKeys[roundId][msg.sender];
+
         // Strict CEI: selesaikan seluruh mutasi state internal sebelum external call ke Vault
         state.isAlive = true;
         state.board = 0;
@@ -150,6 +153,16 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
         _bindSessionKey(roundId, msg.sender, sessionKey, expiry);
     }
 
+    /**
+     * @notice Mencabut ephemeral session key yang sebelumnya diotorisasi oleh pemain.
+     */
+    function revokeSessionKey(uint256 roundId, address sessionKey) external override {
+        SessionAuth memory existing = roundSessionKeys[roundId][sessionKey];
+        require(existing.player == msg.sender, "Not session key owner");
+        delete roundSessionKeys[roundId][sessionKey];
+        emit SessionKeyRevoked(roundId, msg.sender, sessionKey);
+    }
+
     function _bindSessionKey(
         uint256 roundId,
         address player,
@@ -171,7 +184,7 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
     }
 
     function _resolveActor(uint256 roundId) internal view returns (address) {
-        if (playerStates[roundId][msg.sender].isAlive) {
+        if (playerStates[roundId][msg.sender].lastMoveTimestamp != 0) {
             return msg.sender;
         }
         SessionAuth memory auth = roundSessionKeys[roundId][msg.sender];
@@ -203,7 +216,11 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
         bool isCreator = msg.sender == roundCreators[roundId];
         bool isTimedOut = block.timestamp >= uint256(roundCreatedAt[roundId]) + MATCHMAKING_TIMEOUT;
         bool isParticipant = playerStates[roundId][msg.sender].lastMoveTimestamp != 0;
-        require(isCreator || (isTimedOut && isParticipant), "Not authorized to cancel");
+        bool isSponsor = VAULT_MODULE.sponsorDeposits(roundId, msg.sender) > 0;
+        require(
+            isCreator || (isTimedOut && (isParticipant || isSponsor || roundPlayers[roundId].length < 2)),
+            "Not authorized to cancel"
+        );
 
         roundStatuses[roundId] = RoundStatus.CANCELLED;
         activePlayersCount[roundId] = 0;
@@ -460,11 +477,22 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
      */
     function claimTimeout(uint256 roundId, address target) external override nonReentrant {
         require(roundStatuses[roundId] == RoundStatus.ACTIVE, "Round not active");
+        require(
+            block.timestamp <= uint256(roundStartTimes[roundId]) + roundConfigs[roundId].durationSeconds,
+            "Round duration expired"
+        );
         PlayerState storage targetState = playerStates[roundId][target];
         require(targetState.isAlive, "Target already eliminated");
         require(block.timestamp > uint256(targetState.lastMoveTimestamp) + AFK_TIMEOUT, "Target not timed out");
 
         _eliminatePlayer(roundId, target);
+    }
+
+    function _outranks(PlayerState storage cand, PlayerState storage inc) internal view returns (bool) {
+        if (cand.score != inc.score) return cand.score > inc.score;
+        if (cand.mana != inc.mana) return cand.mana > inc.mana;
+        if (cand.comboStreak != inc.comboStreak) return cand.comboStreak > inc.comboStreak;
+        return cand.lastMoveTimestamp > inc.lastMoveTimestamp;
     }
 
     /**
@@ -481,31 +509,21 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
         address top1 = address(0);
         address top2 = address(0);
         address top3 = address(0);
-        uint32 score1 = 0;
-        uint32 score2 = 0;
-        uint32 score3 = 0;
 
         for (uint256 i = 0; i < players.length; i++) {
             address p = players[i];
             PlayerState storage st = playerStates[roundId][p];
             if (!st.isAlive) continue;
 
-            uint32 s = st.score;
-            if (top1 == address(0) || s > score1) {
+            if (top1 == address(0) || _outranks(st, playerStates[roundId][top1])) {
                 top3 = top2;
-                score3 = score2;
                 top2 = top1;
-                score2 = score1;
                 top1 = p;
-                score1 = s;
-            } else if (top2 == address(0) || s > score2) {
+            } else if (top2 == address(0) || _outranks(st, playerStates[roundId][top2])) {
                 top3 = top2;
-                score3 = score2;
                 top2 = p;
-                score2 = s;
-            } else if (top3 == address(0) || s > score3) {
+            } else if (top3 == address(0) || _outranks(st, playerStates[roundId][top3])) {
                 top3 = p;
-                score3 = s;
             }
         }
 
@@ -595,7 +613,13 @@ contract MonadianGame is IMonadianGame, ReentrancyGuard {
 
     function isRoundOpenForBounty(uint256 roundId) external view returns (bool) {
         RoundStatus s = roundStatuses[roundId];
-        return s == RoundStatus.MATCHMAKING || s == RoundStatus.ACTIVE;
+        if (s == RoundStatus.MATCHMAKING) {
+            return block.timestamp < uint256(roundCreatedAt[roundId]) + MATCHMAKING_TIMEOUT;
+        }
+        if (s == RoundStatus.ACTIVE) {
+            return block.timestamp <= uint256(roundStartTimes[roundId]) + roundConfigs[roundId].durationSeconds;
+        }
+        return false;
     }
 
     function getPlayerState(uint256 roundId, address player)

@@ -579,15 +579,21 @@ contract MonadianPvPCombatTest is Test {
         }
     }
 
-    /// @notice [MULTI-WEAPON 4] Toxic Hand charge dibatasi maks 3 (no overflow) & mengutuk 3 slot sekaligus
+    /// @notice [MULTI-WEAPON 4] Toxic Hand charge dibatasi maks 3 (revert jika inbox penuh agar Mana tidak terbakar) & mengutuk 3 slot sekaligus
     function test_MultiWeapon_ToxicChargesCappedAt3_CursesAll3Slots() public {
         (MonadianCombat c2, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
         hGame.setTestState(roundId, player1, 0, 300, 0);
 
-        for (uint8 i = 0; i < 5; i++) {
+        for (uint8 i = 0; i < 3; i++) {
             vm.prank(session1);
             hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
         }
+
+        // Tembakan ke-4 saat inbox Toxic penuh harus revert & tidak membakar 60 Mana
+        vm.prank(session1);
+        vm.expectRevert("Target toxic inbox full");
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+        assertEq(hGame.getPlayerState(roundId, player1).mana, 120, "Remaining mana must not be burned on full inbox");
 
         (, uint8 toxicCharges, ) = c2.getInboxStatus(roundId, player2);
         assertEq(toxicCharges, 3, "Pending toxic charges must cap cleanly at MAX_PENDING_TOXIC (3)");

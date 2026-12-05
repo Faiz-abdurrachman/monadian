@@ -71,9 +71,8 @@ contract MonadianCombat is IMonadianCombat {
             stoneCount = 1;
         } else if (weapon == AttackType.TOXIC_HAND) {
             uint8 currentCharges = targetToxicCharges[roundId][target];
-            if (currentCharges < MAX_PENDING_TOXIC) {
-                targetToxicCharges[roundId][target] = currentCharges + 1;
-            }
+            require(currentCharges < MAX_PENDING_TOXIC, "Target toxic inbox full");
+            targetToxicCharges[roundId][target] = currentCharges + 1;
             stoneCount = 0;
         } else if (weapon == AttackType.FROST_LOCK) {
             // Klaster 3 petak Frost L-shape berbasis bitwise (0 division, 0 row-wrapping, 100% dalam 8x8)

@@ -9,6 +9,7 @@ interface IMonadianGame {
     event RoundStarted(uint256 indexed roundId, bytes32 seed, uint32 startTime);
     event RoundCancelled(uint256 indexed roundId, address indexed cancelledBy);
     event SessionKeyAuthorized(uint256 indexed roundId, address indexed player, address indexed sessionKey, uint64 expiry);
+    event SessionKeyRevoked(uint256 indexed roundId, address indexed player, address indexed sessionKey);
     event PiecePlaced(uint256 indexed roundId, address indexed player, uint64 newBoard, uint8 linesCleared);
     event ComboScored(uint256 indexed roundId, address indexed player, uint8 streak, uint32 manaEarned);
     event PlayerEliminated(uint256 indexed roundId, address indexed player, uint8 rank);
@@ -18,6 +19,7 @@ interface IMonadianGame {
     function joinRound(uint256 roundId) external payable;
     function joinRoundWithSession(uint256 roundId, address sessionKey, uint64 sessionExpiry) external payable;
     function authorizeSessionKey(uint256 roundId, address sessionKey, uint64 expiry) external;
+    function revokeSessionKey(uint256 roundId, address sessionKey) external;
     function startRound(uint256 roundId) external;
     function cancelRound(uint256 roundId) external;
 

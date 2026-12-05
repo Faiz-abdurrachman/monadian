@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IMonadianVault} from "./interfaces/IMonadianVault.sol";
 
 interface IMonadianRoundRegistry {
@@ -14,7 +14,7 @@ interface IMonadianRoundRegistry {
  *         refund penuh untuk ronde dibatalkan, serta pemisahan tegas antara
  *         3% token burn (0x...dEaD) dan 2% communityTreasury yang tersimpan nyata di Vault.
  */
-contract MonadianVault is IMonadianVault, ReentrancyGuard {
+contract MonadianVault is IMonadianVault, ReentrancyGuardTransient {
     address public constant BURN_ADDRESS = 0x000000000000000000000000000000000000dEaD;
     address public immutable DEPLOYER;
     address public gameContract;
@@ -22,7 +22,7 @@ contract MonadianVault is IMonadianVault, ReentrancyGuard {
     mapping(uint256 => uint256) public override prizePools;
     mapping(uint256 => bool) public override isSettled;
     mapping(uint256 => bool) public override isCancelled;
-    mapping(uint256 => mapping(address => uint256)) public sponsorDeposits;
+    mapping(uint256 => mapping(address => uint256)) public override sponsorDeposits;
 
     // Pull-Over-Push: saldo siap klaim per pemenang/pemain refund
     mapping(address => uint256) public override claimable;
