@@ -18,6 +18,7 @@ import {
   consumePlayerInbox,
   evaluateBotCombat,
   findRandomEmptyCell,
+  pickSmartSabotageBit,
   OpponentState,
   WeaponType,
 } from './engine/combatEngine';
@@ -175,7 +176,6 @@ export function App() {
   // Network Demo Mode Toggle, Wallet Connection, Active On-Chain Round & Session Key
   const [isLiveTestnet, setIsLiveTestnet] = useState<boolean>(() => !!sessionEngine.getUserAddress());
   const [activeRoundId, setActiveRoundId] = useState<bigint | null>(null);
-  const [joinedPlayerAddresses, setJoinedPlayerAddresses] = useState<Address[]>([]);
   const [sessionAddress, setSessionAddress] = useState<string | null>(null);
   const [userAddress, setUserAddress] = useState<string | null>(() => sessionEngine.getUserAddress());
   const [isConnectingWallet, setIsConnectingWallet] = useState<boolean>(false);
@@ -187,6 +187,7 @@ export function App() {
   const [isSweepingGas, setIsSweepingGas] = useState<boolean>(false);
   const [isCancellingRound, setIsCancellingRound] = useState<boolean>(false);
   const [isFinalizingOnChain, setIsFinalizingOnChain] = useState<boolean>(false);
+  const [onChainTimestamp, setOnChainTimestamp] = useState<number>(0);
   const lastInboxMaskRef = useRef<bigint>(0n);
 
   const refreshOnChainBalances = useCallback(async (addrOverride?: string | null) => {
@@ -344,6 +345,70 @@ export function App() {
     return null;
   };
 
+  // Sync 3 deterministik pieces dari kontrak MonadianGame.getHandPieces (1:1 parity on-chain)
+  const syncOnChainHand = useCallback(async (roundId: bigint, playerAddr: Address) => {
+    try {
+      const hand = await sessionEngine.getHandPieces(roundId, playerAddr);
+      if (hand.pieces.length === 3) {
+        setPieces(hand.pieces);
+        setUsed(hand.used);
+        const firstUnused = hand.used.findIndex((u) => !u);
+        setSelectedSlot(firstUnused === -1 ? 0 : firstUnused);
+      }
+    } catch (err) {
+      console.warn('getHandPieces sync note:', err);
+    }
+  }, []);
+
+  // Masuk langsung ke arena PvP on-chain dengan daftar lawan kanonis & tangan deterministik
+  const enterOnChainMatch = useCallback(
+    async (roundId: bigint, players: Address[], selfAddrOverride?: Address | null) => {
+      const selfAddr = (selfAddrOverride || sessionEngine.getUserAddress() || userAddress) as Address | null;
+      const myLower = selfAddr?.toLowerCase();
+      const rivalAddresses = players.filter((a) => a.toLowerCase() !== myLower);
+
+      const opponentsList: OpponentState[] = rivalAddresses.map((addr, idx) => ({
+        id: `rival-${idx + 1}`,
+        name: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
+        walletAddress: addr,
+        board: 0n,
+        pendingInbox: 0n,
+        isAlive: true,
+        boardFillPercent: 0,
+        sabotaged: false,
+        mana: 0,
+        score: 0,
+        lastMoveTimestamp: Math.floor(Date.now() / 1000),
+        lastAttackTime: Date.now(),
+      }));
+
+      lastInboxMaskRef.current = 0n;
+      setBoard(0n);
+      setSabotageMask(0n);
+      setCellColors(Array(64).fill(null));
+      setScore(0);
+      setMana(0);
+      setComboStreak(0);
+      setMaxCombo(1);
+      setSabotageSentCount(0);
+      setPendingAttacks([]);
+      setActiveBeams([]);
+      setTimeLeft(60);
+      setIsGameOver(false);
+      setIsWinner(false);
+      setOpponents(opponentsList);
+      if (opponentsList.length > 0) {
+        setSelectedTargetId(opponentsList[0].id);
+      }
+      if (selfAddr) {
+        await syncOnChainHand(roundId, selfAddr);
+      }
+      await refreshOnChainBalances(selfAddr);
+      setCurrentView('game');
+    },
+    [userAddress, syncOnChainHand, refreshOnChainBalances]
+  );
+
   // Join Arena via Camera QR Scan atau klik tombol eksplisit GABUNG — selalu validasi entryFee langsung dari on-chain!
   const handleScanQrSuccess = useCallback(async (scannedData: string) => {
     const parsedRoundId = extractCanonicalRoundId(scannedData);
@@ -392,6 +457,12 @@ export function App() {
       );
 
       const { hash } = await sessionEngine.joinRound(parsedRoundId);
+      const connectedAddr = sessionEngine.getUserAddress();
+      if (connectedAddr) {
+        setUserAddress(connectedAddr);
+      }
+      setIsLiveTestnet(true);
+
       const updatedInfo = await sessionEngine.getRoundOnChainInfo(parsedRoundId);
 
       const verifiedConfig: ArenaConfig = {
@@ -410,19 +481,29 @@ export function App() {
 
       setActiveRoundId(parsedRoundId);
       setActiveArenaConfig(verifiedConfig);
-      setJoinedPlayerAddresses(updatedInfo.players);
       setJoinedPlayers(
         updatedInfo.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`)
       );
       setGuestRoomInfo(null);
-      setCurrentView('host');
       sounds.playPickup();
 
-      setTxNotice(
-        language === 'id'
-          ? `🎉 Tiket terbayar & Session Key aktif! Ronde #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
-          : `🎉 Entry paid & Session Key authorized! Round #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
-      );
+      // Jika lobi penuh (mis. 1v1 maxPlayers=2), kontrak langsung memulai ronde (status=2 ACTIVE)!
+      // Segera masuk ke layar game agar tidak terkena AFK_TIMEOUT 8 detik.
+      if (updatedInfo.status === 2) {
+        await enterOnChainMatch(parsedRoundId, updatedInfo.players, connectedAddr);
+        setTxNotice(
+          language === 'id'
+            ? `⚔️ Ronde #${parsedRoundId.toString()} LANGSUNG DIMULAI! Isi gas Session Key jika 0 MON agar langkah 0-popup berjalan.`
+            : `⚔️ Round #${parsedRoundId.toString()} AUTO-STARTED! Fund Session Key if 0 MON for 0-popup moves.`
+        );
+      } else {
+        setCurrentView('host');
+        setTxNotice(
+          language === 'id'
+            ? `🎉 Tiket terbayar & Session Key aktif! Ronde #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+            : `🎉 Entry paid & Session Key authorized! Round #${parsedRoundId.toString()} | Tx: ${hash.slice(0, 10)}...`
+        );
+      }
       setTimeout(() => setTxNotice(null), 5000);
     } catch (err: any) {
       console.warn('On-chain joinRound error:', err);
@@ -433,7 +514,7 @@ export function App() {
       );
       setTimeout(() => setTxNotice(null), 4500);
     }
-  }, [language]);
+  }, [language, enterOnChainMatch]);
 
   // Inisialisasi Scoped Ephemeral Session Key & preview undangan URL (TANPA auto-trigger transaksi wallet!)
   useEffect(() => {
@@ -512,7 +593,6 @@ export function App() {
     setUserAddress(null);
     setSessionAddress(null);
     setActiveRoundId(null);
-    setJoinedPlayerAddresses([]);
     setIsLiveTestnet(false);
     sounds.playDrop();
     setTxNotice(language === 'id' ? 'Wallet & Session Key terputus' : 'Wallet & Session Key disconnected');
@@ -539,21 +619,6 @@ export function App() {
       setTimeout(() => setTxNotice(null), 2500);
     }
   };
-
-  // Sync 3 deterministik pieces dari kontrak MonadianGame.getHandPieces (1:1 parity on-chain)
-  const syncOnChainHand = useCallback(async (roundId: bigint, playerAddr: Address) => {
-    try {
-      const hand = await sessionEngine.getHandPieces(roundId, playerAddr);
-      if (hand.pieces.length === 3) {
-        setPieces(hand.pieces);
-        setUsed(hand.used);
-        const firstUnused = hand.used.findIndex((u) => !u);
-        setSelectedSlot(firstUnused === -1 ? 0 : firstUnused);
-      }
-    } catch (err) {
-      console.warn('getHandPieces sync note:', err);
-    }
-  }, []);
 
   // Generate 3 random pieces for Solo offline mode (atau delegasi ke on-chain saat activeRoundId aktif)
   const generateNewHand = useCallback(() => {
@@ -600,10 +665,13 @@ export function App() {
         const snap = await sessionEngine.getRoundLiveSnapshot(activeRoundId, userAddress as Address);
         if (cancelled) return;
 
-        // 1. Update sisa waktu berdasarkan roundStartTimes on-chain yang kanonis
+        // 1. Update sisa waktu & jam blok kanonis dari blockchain Monad (bebas clock skew lokal!)
+        if (snap.blockTimestamp > 0) {
+          setOnChainTimestamp(snap.blockTimestamp);
+        }
         if (snap.startTime > 0 && snap.durationSeconds > 0) {
-          const nowSec = Math.floor(Date.now() / 1000);
-          const remaining = Math.max(0, snap.startTime + snap.durationSeconds - nowSec);
+          const canonicalNow = Math.max(Math.floor(Date.now() / 1000), snap.blockTimestamp || 0);
+          const remaining = Math.max(0, snap.startTime + snap.durationSeconds - canonicalNow);
           setTimeLeft(remaining);
         }
 
@@ -618,28 +686,34 @@ export function App() {
           setSabotageMask((prev) => prev | snap.pendingInbox);
           setTxNotice(
             language === 'id'
-              ? '🚨 GLITCH STONE MASUK ON-CHAIN! Akan terkunci di papan pada langkah berikutnya!'
-              : '🚨 INCOMING ON-CHAIN GLITCH STONE! Applied on your next move!'
+              ? '🚨 GLITCH STONE MASUK ON-CHAIN! Petak dibekukan & terkunci di papan!'
+              : '🚨 INCOMING ON-CHAIN GLITCH STONE! Tile frozen on your board!'
           );
           setTimeout(() => setTxNotice(null), 3500);
         } else if (snap.pendingInbox === 0n) {
           lastInboxMaskRef.current = 0n;
         }
 
-        // 3. Sinkronkan daftar lawan dari PlayerState on-chain (popcount uint64 board asli + AFK timestamp)
+        // 3. Sinkronkan daftar lawan dari PlayerState + Combat Inbox on-chain (popcount uint64 board + inbox asli)
         const myLower = userAddress.toLowerCase();
         const liveRivals: OpponentState[] = snap.players
           .filter((addr) => addr.toLowerCase() !== myLower)
           .map((addr, idx) => {
-            const st = snap.rivalStates[addr.toLowerCase()];
-            const fillPct = st ? Math.min(100, Math.round((countBoardBits(st.board) / 64) * 100)) : 0;
+            const lower = addr.toLowerCase();
+            const st = snap.rivalStates[lower];
+            const rivalInbox = snap.rivalInboxes[lower] ?? 0n;
+            const rivalBoard = st ? st.board : 0n;
+            const effectiveRivalBoard = rivalBoard | rivalInbox;
+            const fillPct = Math.min(100, Math.round((countBoardBits(effectiveRivalBoard) / 64) * 100));
             return {
               id: `rival-${idx + 1}`,
               name: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
               walletAddress: addr,
+              board: rivalBoard,
+              pendingInbox: rivalInbox,
               isAlive: st ? st.isAlive : true,
               boardFillPercent: fillPct,
-              sabotaged: false,
+              sabotaged: rivalInbox !== 0n,
               mana: st ? st.mana : 0,
               score: st ? st.score : 0,
               lastMoveTimestamp: st ? st.lastMoveTimestamp : 0,
@@ -650,15 +724,22 @@ export function App() {
           setOpponents(liveRivals);
         }
 
-        // 4. Rekonsiliasi state diri sendiri (board, score, mana, hand deterministik) jika tidak ada tx session in-flight
+        // 4. Rekonsiliasi state diri sendiri (board, sabotageMask, score, mana, hand deterministik) jika tidak ada tx session in-flight
         if (!sessionEngine.hasPendingSessionTx()) {
-          setBoard(snap.selfState.board | snap.pendingInbox);
+          const effectiveBoard = snap.selfState.board | snap.pendingInbox;
+          setBoard(effectiveBoard);
+          setSabotageMask((prev) => (prev & effectiveBoard) | snap.pendingInbox);
           setScore(snap.selfState.score);
           setMana(snap.selfState.mana);
           setComboStreak(snap.selfState.comboStreak);
           if (snap.selfHand.pieces.length === 3) {
             setPieces(snap.selfHand.pieces);
             setUsed(snap.selfHand.used);
+            setSelectedSlot((curr) => {
+              if (curr !== null && !snap.selfHand.used[curr]) return curr;
+              const firstUnused = snap.selfHand.used.findIndex((u) => !u);
+              return firstUnused === -1 ? 0 : firstUnused;
+            });
           }
         }
 
@@ -753,17 +834,27 @@ export function App() {
     return canPlaceSinglePiece(board, pieceId);
   });
 
-  // Jika semua bidak tersisa di tangan tidak ada yang bisa ditaruh di papan -> Game Over!
+  // Jika semua bidak tersisa di tangan tidak ada yang bisa ditaruh di papan:
+  // - Offline mode -> langsung Game Over lokal.
+  // - On-chain PvP -> tampilkan peringatan terkunci tanpa mematikan poller (finalisasi kanonis via claimTimeout / endRoundByTimer).
   useEffect(() => {
     if (currentView !== 'game' || isGameOver) return;
     const remainingSlots = [0, 1, 2].filter((i) => !used[i]);
     if (remainingSlots.length > 0) {
       const anyCanFit = remainingSlots.some((slot) => piecesCanFit[slot]);
       if (!anyCanFit) {
-        handleGameOver(false);
+        if (activeRoundId === null) {
+          handleGameOver(false);
+        } else {
+          setTxNotice(
+            language === 'id'
+              ? '🔒 Papan terkunci! Tidak ada bidak yang muat — menunggu finalisasi ronde on-chain (8s AFK / Timer).'
+              : '🔒 Board locked! No pieces fit — awaiting on-chain round finalization (8s AFK / Timer).'
+          );
+        }
       }
     }
-  }, [currentView, piecesCanFit, used, isGameOver]);
+  }, [currentView, piecesCanFit, used, isGameOver, activeRoundId, language]);
 
   // Compute active slot for ghost calculation
   const activeSlot = draggedSlot !== null ? draggedSlot : selectedSlot;
@@ -943,20 +1034,66 @@ export function App() {
       }
     }
 
-    // 5. Broadcast berurutan ke Monad Testnet via Scoped Session Key (0-Popup) & sinkronkan handCycle baru
+    // 5. Broadcast berurutan ke Monad Testnet via Scoped Session Key (0-Popup) & sinkronkan state/handCycle baru
     if (isOnChainMatch && activeRoundId !== null) {
+      const expectedAfterMove = newBoard;
       sessionEngine
         .makeMove(activeRoundId, slot, placedX, placedY)
         .then(async () => {
           if (userAddress) {
-            await syncOnChainHand(activeRoundId, userAddress as Address);
+            const addr = userAddress as Address;
+            const [onChainSt, pendingInbox] = await Promise.all([
+              sessionEngine.getPlayerStateTyped(activeRoundId, addr),
+              sessionEngine.getPendingInbox(activeRoundId, addr),
+            ]);
+            // Deteksi jika ada Glitch Stone lawan yang mendarat persis sebelum tx ini dan ikut dikonsumsi on-chain
+            const midTxSabotageBits = onChainSt.board & ~expectedAfterMove;
+            const effectiveBoard = onChainSt.board | pendingInbox;
+            if (midTxSabotageBits !== 0n) {
+              sounds.playSabotage();
+              setIsShaking(true);
+              setTimeout(() => setIsShaking(false), 500);
+              setIsAttackedFlash(true);
+              setTimeout(() => setIsAttackedFlash(false), 500);
+              setTxNotice(
+                language === 'id'
+                  ? '🚨 GLITCH STONE MASUK SAAT LANGKAH! Petak baru terkunci di papan!'
+                  : '🚨 GLITCH STONE LANDED MID-MOVE! New tile locked on your board!'
+              );
+              setTimeout(() => setTxNotice(null), 3500);
+            }
+            if (!sessionEngine.hasPendingSessionTx()) {
+              setBoard(effectiveBoard);
+              setSabotageMask((prev) => (prev & effectiveBoard) | midTxSabotageBits | pendingInbox);
+              setScore(onChainSt.score);
+              setMana(onChainSt.mana);
+              setComboStreak(onChainSt.comboStreak);
+              await syncOnChainHand(activeRoundId, addr);
+            }
           }
           await refreshOnChainBalances();
         })
-        .catch((err) => {
+        .catch(async (err) => {
           console.info('On-Chain makeMove broadcast:', err.message);
           setTxNotice(`⚠️ On-chain move: ${err?.shortMessage || err?.message}`);
-          setTimeout(() => setTxNotice(null), 3500);
+          setTimeout(() => setTxNotice(null), 4000);
+          // Jika revert (misal tertabrak Glitch Stone masuk!), tarik ulang state kanonis on-chain segera
+          if (userAddress) {
+            try {
+              const addr = userAddress as Address;
+              const [onChainSt, pendingInbox] = await Promise.all([
+                sessionEngine.getPlayerStateTyped(activeRoundId, addr),
+                sessionEngine.getPendingInbox(activeRoundId, addr),
+              ]);
+              const effectiveBoard = onChainSt.board | pendingInbox;
+              setBoard(effectiveBoard);
+              setSabotageMask((prev) => (prev & effectiveBoard) | pendingInbox);
+              setScore(onChainSt.score);
+              setMana(onChainSt.mana);
+              setComboStreak(onChainSt.comboStreak);
+              await syncOnChainHand(activeRoundId, addr);
+            } catch {}
+          }
         });
     }
   };
@@ -1073,7 +1210,7 @@ export function App() {
     setActiveBeams((prev) => [...prev, newBeam]);
   };
 
-  // 1-SKILL UNIFIED COMBAT: BLOSSOM STRIKE (30 Mana)
+  // 1-SKILL UNIFIED COMBAT: BLOSSOM STRIKE / GLITCH STONE (30 Mana)
   const handleSingleAttack = () => {
     if (mana < 30) return;
 
@@ -1085,21 +1222,86 @@ export function App() {
     }
     if (!target) return;
 
+    const targetId = target.id;
+    const targetName = target.name || 'Opponent';
+    const isOnChainMatch =
+      isLiveTestnet &&
+      activeRoundId !== null &&
+      Boolean(target.walletAddress) &&
+      /^0x[0-9a-fA-F]{40}$/.test(target.walletAddress || '');
+
+    if (isOnChainMatch && activeRoundId !== null && target.walletAddress) {
+      // Pilih petak KOSONG pada papan lawan (tidak menimpa balok/inbox lawan & tidak membantu lawan clear baris 7/8!)
+      const smartBit = pickSmartSabotageBit(target.board ?? 0n, target.pendingInbox ?? 0n);
+      if (smartBit === null) {
+        setTxNotice(
+          language === 'id'
+            ? `🎯 Papan ${targetName} sudah 100% penuh! Tunggu 8 detik untuk Klaim AFK Timeout.`
+            : `🎯 ${targetName}'s board is 100% full! Wait 8s to Claim AFK Timeout.`
+        );
+        setTimeout(() => setTxNotice(null), 3500);
+        return;
+      }
+
+      const targetCol = smartBit % 8;
+      const targetRow = Math.floor(smartBit / 8);
+
+      setMana((m) => Math.max(0, m - 30));
+      sounds.playSabotage();
+      triggerLaserBeam('blossom', target.id);
+      setSabotageSentCount((c) => c + 1);
+
+      // Tandai visual hit & update optimistik inbox lawan (TANPA +25% palsu dan TANPA fake local win!)
+      setOpponents((prev) =>
+        prev.map((opp) => {
+          if (opp.id !== targetId) return opp;
+          const nextInbox = (opp.pendingInbox ?? 0n) | (1n << BigInt(smartBit));
+          const nextEffective = (opp.board ?? 0n) | nextInbox;
+          return {
+            ...opp,
+            pendingInbox: nextInbox,
+            boardFillPercent: Math.min(100, Math.round((countBoardBits(nextEffective) / 64) * 100)),
+            sabotaged: true,
+          };
+        })
+      );
+
+      setTxNotice(
+        language === 'id'
+          ? `🌸 GLITCH STONE ditembakkan ke petak (${targetCol},${targetRow}) papan ${targetName} via Monad!`
+          : `🌸 GLITCH STONE fired to tile (${targetCol},${targetRow}) on ${targetName}'s board via Monad!`
+      );
+      setTimeout(() => setTxNotice(null), 3200);
+
+      sessionEngine
+        .fireSabotage(activeRoundId, target.walletAddress as Address, smartBit)
+        .then(async () => {
+          await refreshOnChainBalances();
+        })
+        .catch(async (e: any) => {
+          console.warn('Sabotage on-chain error:', e);
+          setTxNotice(
+            language === 'id'
+              ? `⚠️ Tembakan gagal on-chain: ${e?.shortMessage || e?.message || 'Cek mana / gas session key'}`
+              : `⚠️ On-chain strike failed: ${e?.shortMessage || e?.message || 'Check mana / session gas'}`
+          );
+          setTimeout(() => setTxNotice(null), 4000);
+          // Kembalikan state mana dari blockchain bila tx sabotase gagal
+          if (userAddress) {
+            try {
+              const st = await sessionEngine.getPlayerStateTyped(activeRoundId, userAddress as Address);
+              setMana(st.mana);
+            } catch {}
+          }
+        });
+      return;
+    }
+
+    // OFFLINE DEMO MODE ONLY: arcade +25% pressure & local Victory Royale
     setMana((m) => Math.max(0, m - 30));
     sounds.playSabotage();
     triggerLaserBeam('blossom', target.id);
     setSabotageSentCount((c) => c + 1);
-
-    const targetId = target.id;
-    const targetName = target.name || 'Opponent';
-
-    // Trigger on-chain session key sabotage hanya jika ronde on-chain aktif dan target memiliki alamat wallet valid
-    if (isLiveTestnet && activeRoundId !== null && target.walletAddress && /^0x[0-9a-fA-F]{40}$/.test(target.walletAddress)) {
-      const targetBit = Math.floor(Math.random() * 64);
-      sessionEngine
-        .fireSabotage(activeRoundId, target.walletAddress as Address, targetBit)
-        .catch((e) => console.info('Sabotage on-chain note:', e));
-    }
 
     setOpponents((prev) =>
       prev.map((opp) => {
@@ -1117,7 +1319,7 @@ export function App() {
       })
     );
 
-    // If rival fills to 95%+, player WINS Victory Royale!
+    // If rival fills to 95%+ in offline demo, player WINS Victory Royale!
     setTimeout(() => {
       setOpponents((curr) => {
         const tgt = curr.find((o) => o.id === targetId);
@@ -1128,11 +1330,10 @@ export function App() {
       });
     }, 400);
 
-    // Dynamic Monad feedback toast
     setTxNotice(
       language === 'id'
-        ? `🌸 BLOSSOM STRIKE dikirim ke ${targetName}! (+25% beban board lawan) • 0.4s Monad Finality`
-        : `🌸 BLOSSOM STRIKE fired to ${targetName}! (+25% pressure) • 0.4s Monad Finality`
+        ? `🌸 BLOSSOM STRIKE dikirim ke ${targetName}! (+25% beban board demo)`
+        : `🌸 BLOSSOM STRIKE fired to ${targetName}! (+25% demo pressure)`
     );
     setTimeout(() => setTxNotice(null), 3200);
   };
@@ -1165,27 +1366,47 @@ export function App() {
     generateNewHand();
   };
 
-  // Poll real on-chain players while waiting in Host Arena lobby
+  // Poll real on-chain players & status (1.5s) while waiting in Host Arena lobby
+  // Jika status menjadi ACTIVE (2) (mis. pemain ke-2 baru bergabung di 1v1!), OTOMATIS masuk arena game agar bebas AFK_TIMEOUT 8s!
   useEffect(() => {
     if (currentView !== 'host' || activeRoundId === null) return;
     let cancelled = false;
+    let hasTransitioned = false;
+
     const pollPlayers = async () => {
       try {
         const info = await sessionEngine.getRoundOnChainInfo(activeRoundId);
-        if (cancelled) return;
+        if (cancelled || hasTransitioned) return;
         if (info.players.length > 0) {
-          setJoinedPlayerAddresses(info.players);
           setJoinedPlayers(info.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`));
+        }
+        if (info.status === 2) {
+          hasTransitioned = true;
+          sounds.playPickup();
+          await enterOnChainMatch(activeRoundId, info.players);
+          setTxNotice(
+            language === 'id'
+              ? `⚔️ Lawan bergabung! Ronde #${activeRoundId.toString()} DIMULAI ON-CHAIN!`
+              : `⚔️ Challenger joined! Round #${activeRoundId.toString()} LIVE ON-CHAIN!`
+          );
+          setTimeout(() => setTxNotice(null), 4000);
+        } else if (info.status === 4) {
+          hasTransitioned = true;
+          setActiveRoundId(null);
+          setActiveArenaConfig(null);
+          setCurrentView('lobby');
+          await refreshOnChainBalances();
         }
       } catch {}
     };
+
     pollPlayers();
-    const timer = setInterval(pollPlayers, 3000);
+    const timer = setInterval(pollPlayers, 1500);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [currentView, activeRoundId]);
+  }, [currentView, activeRoundId, enterOnChainMatch, language, refreshOnChainBalances]);
 
   // Tournament Arena Creation & Match Flow
   const handleCreateArena = async (config: ArenaConfig) => {
@@ -1195,7 +1416,6 @@ export function App() {
 
     setActiveArenaConfig(config);
     setJoinedPlayers([hostLabel]);
-    setJoinedPlayerAddresses(userAddress ? [userAddress as Address] : []);
     setCurrentView('host');
     setIsCreateArenaOpen(false);
 
@@ -1214,6 +1434,12 @@ export function App() {
         config.prizeScheme === 'winnerTakesAll'
       );
 
+      const connectedAddr = sessionEngine.getUserAddress();
+      if (connectedAddr) {
+        setUserAddress(connectedAddr);
+      }
+      setIsLiveTestnet(true);
+
       setActiveRoundId(roundId);
       setActiveArenaConfig({
         ...config,
@@ -1230,13 +1456,13 @@ export function App() {
 
       await sessionEngine.joinRound(roundId);
       const info = await sessionEngine.getRoundOnChainInfo(roundId);
-      setJoinedPlayerAddresses(info.players);
       setJoinedPlayers(info.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`));
+      await refreshOnChainBalances(connectedAddr);
 
       setTxNotice(
         language === 'id'
-          ? `✅ Arena #${roundId.toString()} siap! Bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
-          : `✅ Arena #${roundId.toString()} live! Share QR with rivals | Tx: ${hash.slice(0, 8)}...`
+          ? `✅ Arena #${roundId.toString()} siap! Isi gas Session Key & bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
+          : `✅ Arena #${roundId.toString()} live! Fund Session Key & share QR with rivals | Tx: ${hash.slice(0, 8)}...`
       );
       setTimeout(() => setTxNotice(null), 5000);
     } catch (err: any) {
@@ -1254,50 +1480,32 @@ export function App() {
   const handleStartGameFromHost = async () => {
     sounds.playPickup();
 
-    // Jika ronde on-chain aktif & masih MATCHMAKING dengan >= 2 peserta, mulai on-chain
+    // Jika ronde on-chain aktif & masih MATCHMAKING dengan >= 2 peserta, mulai on-chain lalu masuk dengan roster terbaru
     if (isLiveTestnet && activeRoundId !== null) {
       try {
-        const info = await sessionEngine.getRoundOnChainInfo(activeRoundId);
+        let info = await sessionEngine.getRoundOnChainInfo(activeRoundId);
         if (info.status === 1 && info.players.length >= 2) {
           await sessionEngine.startRound(activeRoundId);
+          info = await sessionEngine.getRoundOnChainInfo(activeRoundId);
         }
+        await enterOnChainMatch(activeRoundId, info.players);
+        return;
       } catch (err: any) {
         console.warn('startRound note:', err?.shortMessage || err?.message || err);
       }
     }
 
-    // REAL PVP OPPONENTS ONLY (gunakan alamat wallet on-chain asli bila tersedia)
-    const myAddrLower = userAddress?.toLowerCase();
-    const rivalAddresses = joinedPlayerAddresses.filter((a) => a.toLowerCase() !== myAddrLower);
-    const opponentsList: OpponentState[] = [];
-
-    if (rivalAddresses.length > 0) {
-      rivalAddresses.forEach((addr, idx) => {
-        opponentsList.push({
-          id: `rival-${idx + 1}`,
-          name: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
-          walletAddress: addr,
-          isAlive: true,
-          boardFillPercent: 0,
-          sabotaged: false,
-          mana: 0,
-          lastAttackTime: Date.now(),
-        });
-      });
-    } else {
-      const rivals = joinedPlayers.slice(1);
-      rivals.forEach((name, idx) => {
-        opponentsList.push({
-          id: `rival-${idx + 1}`,
-          name,
-          isAlive: true,
-          boardFillPercent: 0,
-          sabotaged: false,
-          mana: 0,
-          lastAttackTime: Date.now(),
-        });
-      });
-    }
+    // Fallback offline demo mode
+    const rivals = joinedPlayers.slice(1);
+    const opponentsList: OpponentState[] = rivals.map((name, idx) => ({
+      id: `rival-${idx + 1}`,
+      name,
+      isAlive: true,
+      boardFillPercent: 0,
+      sabotaged: false,
+      mana: 0,
+      lastAttackTime: Date.now(),
+    }));
 
     setBoard(0n);
     setSabotageMask(0n);
@@ -1316,11 +1524,7 @@ export function App() {
     if (opponentsList.length > 0) {
       setSelectedTargetId(opponentsList[0].id);
     }
-    if (activeRoundId !== null && userAddress) {
-      await syncOnChainHand(activeRoundId, userAddress as Address);
-    } else {
-      generateNewHand();
-    }
+    generateNewHand();
     setCurrentView('game');
   };
 
@@ -1613,7 +1817,7 @@ export function App() {
                         data-single-attack-btn
                         type="button"
                         onClick={handleSingleAttack}
-                        className="w-full max-w-[340px] h-10 sm:h-11 rounded-[20px] bg-gradient-to-r from-[#FF5C7A] via-[#FF3366] to-[#E11D48] text-white border-b-[5px] border-[#9F1239] shadow-[0_6px_22px_rgba(255,51,102,0.45)] hover:brightness-105 active:translate-y-1 active:border-b-[1px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-xs sm:text-sm tracking-wider uppercase select-none animate-bounce"
+                        className="w-full max-w-[340px] h-10 sm:h-11 rounded-[20px] bg-gradient-to-r from-[#FF5C7A] via-[#FF3366] to-[#E11D48] text-white border-b-[5px] border-[#9F1239] shadow-[0_6px_22px_rgba(255,51,102,0.45)] hover:brightness-105 active:translate-y-1 active:border-b-[1px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-xs sm:text-sm tracking-wider uppercase select-none animate-pulse"
                       >
                         <span className="text-base">🌸</span>
                         <span>
@@ -1637,7 +1841,11 @@ export function App() {
                         </div>
                         <div className="relative z-10 flex items-center gap-1 font-comfortaa font-bold text-[10px] text-[#795B6B]">
                           <span>
-                            {mana < 10
+                            {activeRoundId !== null
+                              ? (language === 'id'
+                                  ? 'Ledakkan garis = Mana (30 = Tembak)'
+                                  : 'Clear lines = Mana (30 = Strike)')
+                              : mana < 10
                               ? (language === 'id' ? '⚪⚪⚪ Pasang 3 balok' : '⚪⚪⚪ Place 3 blocks')
                               : mana < 20
                               ? (language === 'id' ? '🌸⚪⚪ Pasang 2 balok' : '🌸⚪⚪ Place 2 blocks')
@@ -1648,18 +1856,33 @@ export function App() {
                     )}
                   </div>
 
-                  {/* On-Chain PvP Controls: Klaim AFK Timeout (> 8s) & Finalisasi Timer */}
+                  {/* On-Chain PvP Controls: Top-Up Gas Session (jika 0 MON), Klaim AFK Timeout (> 8s), & Finalisasi Timer */}
                   {activeRoundId !== null && (() => {
-                    const nowSec = Math.floor(Date.now() / 1000);
+                    const nowSec = Math.max(Math.floor(Date.now() / 1000), onChainTimestamp);
                     const afkRival = opponents.find(
                       (o) => o.isAlive && o.walletAddress && o.lastMoveTimestamp && nowSec > o.lastMoveTimestamp + 8
                     );
-                    if (!afkRival && timeLeft > 0) return null;
+                    const needsSessionGas = Number(sessionBalanceMon || '0') < 0.002;
+                    if (!needsSessionGas && !afkRival && timeLeft > 0) return null;
                     return (
                       <div className="w-full px-2 mt-1 flex items-center justify-center gap-1.5 flex-wrap">
+                        {needsSessionGas && (
+                          <button
+                            type="button"
+                            data-ingame-fund-session-btn
+                            disabled={isFundingSession}
+                            onClick={handleFundSessionKey}
+                            className="px-3 py-1 rounded-full bg-[#FFEBF1] hover:bg-pink-100 border border-[#F43F5E] text-[10px] font-comfortaa font-extrabold text-[#BE123C] cursor-pointer active:scale-95 disabled:opacity-60"
+                          >
+                            ⚡ {isFundingSession
+                              ? (language === 'id' ? 'Mengisi Gas...' : 'Funding Gas...')
+                              : (language === 'id' ? 'Isi Gas Session (+0.03 MON)' : 'Fund Session Gas (+0.03 MON)')}
+                          </button>
+                        )}
                         {afkRival && afkRival.walletAddress && (
                           <button
                             type="button"
+                            data-claim-afk-btn
                             disabled={isFinalizingOnChain}
                             onClick={() => handleClaimOpponentTimeout(afkRival.walletAddress as Address)}
                             className="px-3 py-1 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-400 text-[10px] font-comfortaa font-extrabold text-amber-900 cursor-pointer active:scale-95 disabled:opacity-60"
@@ -1670,6 +1893,7 @@ export function App() {
                         {timeLeft === 0 && (
                           <button
                             type="button"
+                            data-finalize-round-btn
                             disabled={isFinalizingOnChain}
                             onClick={handleEndRoundByTimer}
                             className="px-3 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-400 text-[10px] font-comfortaa font-extrabold text-emerald-900 cursor-pointer active:scale-95 disabled:opacity-60"

@@ -20,6 +20,8 @@ export interface OpponentState {
   id: string;
   name: string;
   walletAddress?: string;
+  board?: bigint;
+  pendingInbox?: bigint;
   boardFillPercent: number;
   isAlive: boolean;
   sabotaged: boolean;
@@ -27,6 +29,51 @@ export interface OpponentState {
   score?: number;
   lastMoveTimestamp?: number; // Unix seconds dari on-chain PlayerState
   lastAttackTime: number;
+}
+
+const ROW_MASK_64 = 0xffn;
+const COL_MASK_64 = 0x0101010101010101n;
+
+/**
+ * Memilih indeks petak (0 - 63) paling efektif untuk tembakan on-chain `fireSabotage`:
+ * 1. WAJIB petak kosong pada (rivalBoard | rivalPendingInbox) agar 30 Mana tidak terbuang sia-sia.
+ * 2. Menghindari melengkapi baris/kolom 7/8 milik lawan (jangan membantu lawan clear garis gratis!).
+ * 3. Memprioritaskan area tengah papan (baris 2-5, kolom 2-5) agar memaksimalkan gangguan ruang 3x3 & 2x2.
+ */
+export function pickSmartSabotageBit(
+  rivalBoard: bigint,
+  rivalPendingInbox: bigint = 0n
+): number | null {
+  const occupied = rivalBoard | rivalPendingInbox;
+  const centerSafe: number[] = [];
+  const outerSafe: number[] = [];
+  const fallbackEmpty: number[] = [];
+
+  for (let idx = 0; idx < 64; idx++) {
+    if (isBitSet(occupied, idx)) continue;
+    fallbackEmpty.push(idx);
+
+    const row = Math.floor(idx / 8);
+    const col = idx % 8;
+    const withStone = occupied | (1n << BigInt(idx));
+    const rowMask = ROW_MASK_64 << BigInt(row * 8);
+    const colMask = COL_MASK_64 << BigInt(col);
+
+    // Hindari memberi lawan clear garis gratis (7/8 -> 8/8)
+    if ((withStone & rowMask) === rowMask || (withStone & colMask) === colMask) {
+      continue;
+    }
+
+    if (row >= 2 && row <= 5 && col >= 2 && col <= 5) {
+      centerSafe.push(idx);
+    } else {
+      outerSafe.push(idx);
+    }
+  }
+
+  const pool = centerSafe.length > 0 ? centerSafe : outerSafe.length > 0 ? outerSafe : fallbackEmpty;
+  if (pool.length === 0) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 /**

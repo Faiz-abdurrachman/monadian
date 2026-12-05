@@ -66,9 +66,9 @@ if (broadcastPath) {
 
   const replacement = `export const CONTRACT_ADDRESSES = {
   // Live Monad Testnet (Chain ID 10143) - Hardened Contracts
-  combat: '${deployed.MonadianCombat}',
-  vault: '${deployed.MonadianVault}',
-  game: '${deployed.MonadianGame}',
+  combat: env.VITE_COMBAT_ADDRESS || '${deployed.MonadianCombat}',
+  vault: env.VITE_VAULT_ADDRESS || '${deployed.MonadianVault}',
+  game: env.VITE_GAME_ADDRESS || '${deployed.MonadianGame}',
 } as const;`;
 
   configSrc = configSrc.replace(blockRegex, replacement);

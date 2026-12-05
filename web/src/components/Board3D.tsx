@@ -232,6 +232,8 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
               return (
                 <div
                   key={idx}
+                  data-cell-index={idx}
+                  data-sabotage-cell="true"
                   className={`relative w-full h-full rounded-full bg-gradient-to-b from-sky-100 via-sky-300 to-slate-400 border border-white/80 shadow-[0_3px_8px_rgba(56,189,248,0.35)] flex items-center justify-center transition-transform ${
                     isClearing
                       ? 'animate-[blastShatter_420ms_cubic-bezier(0.2,0.8,0.2,1)_forwards] z-20 shadow-[0_0_24px_rgba(56,189,248,0.9)]'
@@ -249,6 +251,7 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
               return (
                 <div
                   key={idx}
+                  data-cell-index={idx}
                   className="relative w-full h-full rounded-full flex items-center justify-center z-20"
                 >
                   <div
@@ -277,6 +280,8 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
               return (
                 <div
                   key={idx}
+                  data-cell-index={idx}
+                  data-occupied-cell="true"
                   className={`relative w-full h-full rounded-full ${theme.bg} ${theme.glow} border-b-2 ${theme.borderBottom} flex items-center justify-center transition-all duration-150 overflow-hidden scale-100`}
                 >
                   {/* Glossy Reflection Glint Dot (Figma detail) */}
