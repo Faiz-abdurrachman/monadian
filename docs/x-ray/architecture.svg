@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1408" height="490" viewBox="0 0 563 196" font-family="Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 8 6" refX="8" refY="3"
+      markerWidth="4" markerHeight="3" orient="auto">
+      <path d="M0.5,0.5 L7,3 L0.5,5.5" fill="none" stroke="#94A3B8"
+        stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+    </marker>
+    <filter id="shadow" x="-6%" y="-8%" width="112%" height="128%">
+      <feDropShadow dx="0" dy="0.5" stdDeviation="0.8"
+        flood-color="#000" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="563" height="196" fill="#F8F9FB" rx="3"/>
+  <text x="282" y="11" text-anchor="middle" font-size="6" font-weight="700" fill="#1E293B">Monadian Protocol Architecture (Hardened v2)</text>
+  <rect x="207" y="16" width="150" height="10" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <rect x="212" y="18.5" width="5" height="5" rx="2.5" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <text x="220" y="22.5" font-size="3.5" fill="#1E293B">Actor</text>
+  <rect x="252" y="18.5" width="5" height="5" rx="1.5" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <rect x="253" y="19.5" width="0.8" height="3" rx="0.4" fill="#3B82F6"/>
+  <text x="260" y="22.5" font-size="3.5" fill="#1E293B">Protocol</text>
+  <rect x="300" y="18.5" width="5" height="5" rx="1.5" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <rect x="301" y="19.5" width="0.8" height="3" rx="0.4" fill="#F59E0B"/>
+  <text x="308" y="22.5" font-size="3.5" fill="#1E293B">External</text>
+  <rect x="20.0" y="84.0" width="351.9" height="40.0" rx="5" fill="#EDEEF2"/>
+  <text x="368.9" y="89.0" text-anchor="end" font-size="3.5" fill="#94A3B8" font-weight="500">Monadian Core Contracts (Monad Testnet 10143)</text>
+  <path d="M145.3,46.0 C145.3,70.0 185.2,70.0 185.2,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M248.5,46.0 C248.5,70.0 185.2,70.0 185.2,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M248.5,46.0 C248.5,70.0 314.1,70.0 314.1,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M358.9,46.0 C358.9,70.0 314.1,70.0 314.1,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M480.1,46.0 C480.1,70.0 314.1,70.0 314.1,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M139.2,112.0 C132.6,134.0 123.8,134.0 117.2,114.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M231.2,112.0 C241.7,126.0 255.8,126.0 266.3,114.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M185.2,114.0 C185.2,135.0 185.2,135.0 185.2,156.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M314.1,114.0 C314.1,135.0 301.0,135.0 301.0,156.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <g filter="url(#shadow)">
+    <rect x="106.5" y="32.0" width="77.6" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="145.3" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Session Keys</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="206.1" y="32.0" width="84.8" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="248.5" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Players</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="312.9" y="32.0" width="92.0" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="358.9" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Bounty Sponsors</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="426.9" y="32.0" width="106.4" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="480.1" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Deployer</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="30.0" y="94.0" width="87.2" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="33.0" y="97.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="73.6" y="103.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">MonadianCombat</text>
+    <text x="73.6" y="108.5" text-anchor="middle" font-size="3.5" fill="#64748B">Async Inbox</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="139.2" y="94.0" width="92.0" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="142.2" y="97.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="185.2" y="103.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">MonadianGame</text>
+    <text x="185.2" y="108.5" text-anchor="middle" font-size="3.5" fill="#64748B">Match &amp; Bitwise Core</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="266.3" y="94.0" width="95.6" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="269.3" y="97.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="314.1" y="103.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">MonadianVault</text>
+    <text x="314.1" y="108.5" text-anchor="middle" font-size="3.5" fill="#64748B">Pull-Over-Push Escrow</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="141.6" y="156.0" width="87.2" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="144.6" y="159.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="185.2" y="165.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">MonadianPieces</text>
+    <text x="185.2" y="170.5" text-anchor="middle" font-size="3.5" fill="#64748B">19 Bitwise Shapes</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="256.8" y="156.0" width="88.4" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="259.8" y="159.0" width="1.4" height="14" rx="0.6" fill="#F59E0B"/>
+    <text x="301.0" y="165.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">BURN_ADDRESS</text>
+    <text x="301.0" y="170.5" text-anchor="middle" font-size="3.5" fill="#64748B">0x...dEaD (3% Sink)</text>
+  </g>
+  <rect x="145.2" y="65.0" width="40.0" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="165.2" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">makeMove / fire</text>
+  <rect x="198.0" y="65.0" width="37.6" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="216.8" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">join / timeout</text>
+  <rect x="267.3" y="65.0" width="28.0" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="281.3" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">claimPrize</text>
+  <rect x="316.5" y="65.0" width="40.0" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="336.5" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">bounty / refund</text>
+  <rect x="375.9" y="65.0" width="42.4" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="397.1" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">withdrawTreasury</text>
+  <rect x="104.6" y="133.0" width="47.2" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="128.2" y="138.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">dispatch / consume</text>
+  <rect x="228.8" y="125.0" width="40.0" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="248.8" y="130.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">escrow / settle</text>
+  <rect x="172.4" y="130.0" width="25.6" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="185.2" y="135.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">getMaskAt</text>
+  <rect x="292.4" y="130.0" width="30.4" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="307.6" y="135.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">burn 3% MON</text>
+</svg>

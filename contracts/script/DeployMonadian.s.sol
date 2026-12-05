@@ -21,6 +21,9 @@ contract DeployMonadian is Script {
 
         vm.stopBroadcast();
 
+        require(combat.gameContract() == address(game), "Combat wiring mismatch");
+        require(vault.gameContract() == address(game), "Vault wiring mismatch");
+
         console.log("=== Monadian Deployment Info ===");
         console.log("MonadianCombat deployed to:", address(combat));
         console.log("MonadianVault deployed to: ", address(vault));

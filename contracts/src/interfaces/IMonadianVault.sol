@@ -43,6 +43,7 @@ interface IMonadianVault {
     function prizePools(uint256 roundId) external view returns (uint256);
     function isSettled(uint256 roundId) external view returns (bool);
     function isCancelled(uint256 roundId) external view returns (bool);
+    function sponsorDeposits(uint256 roundId, address sponsor) external view returns (uint256);
     function claimable(address recipient) external view returns (uint256);
     function totalClaimable() external view returns (uint256);
     function totalBurned() external view returns (uint256);

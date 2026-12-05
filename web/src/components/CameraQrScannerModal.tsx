@@ -21,20 +21,29 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const isOpenRef = useRef<boolean>(isOpen);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [manualCode, setManualCode] = useState<string>('');
+
+  isOpenRef.current = isOpen;
+
+  const stopActiveStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setStream(null);
+  };
 
   // Start Camera Stream
   const startCamera = async (mode: 'environment' | 'user') => {
     setCameraError(null);
     setIsScanning(true);
 
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-      setStream(null);
-    }
+    stopActiveStream();
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -59,6 +68,13 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
         newStream = await navigator.mediaDevices.getUserMedia({ video: true });
       }
 
+      // Jika modal sudah ditutup sebelum getUserMedia selesai, hentikan track kamera segera
+      if (!isOpenRef.current) {
+        newStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      streamRef.current = newStream;
       setStream(newStream);
 
       if (videoRef.current) {
@@ -67,6 +83,7 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
         await videoRef.current.play();
       }
     } catch (err: any) {
+      if (!isOpenRef.current) return;
       console.warn('Camera access error:', err);
       setCameraError(
         err.name === 'NotAllowedError'
@@ -83,19 +100,14 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
     if (isOpen) {
       startCamera(facingMode);
     } else {
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
-        setStream(null);
-      }
+      stopActiveStream();
       setIsScanning(false);
       setCameraError(null);
       setManualCode('');
     }
 
     return () => {
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
-      }
+      stopActiveStream();
     };
   }, [isOpen, facingMode]);
 

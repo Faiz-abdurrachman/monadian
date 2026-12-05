@@ -22,6 +22,8 @@ export interface OpponentState {
   walletAddress?: string;
   board?: bigint;
   pendingInbox?: bigint;
+  pendingToxicCharges?: number;
+  pendingFrostActive?: boolean;
   boardFillPercent: number;
   isAlive: boolean;
   sabotaged: boolean;
@@ -34,19 +36,46 @@ export interface OpponentState {
 const ROW_MASK_64 = 0xffn;
 const COL_MASK_64 = 0x0101010101010101n;
 
+function getFrostClusterMask(idx: number): bigint {
+  const x = idx & 7;
+  const rowBase = idx & 0x38;
+  const bit1Pos = x < 7 ? idx + 1 : idx - 1;
+  const bit2Pos = rowBase < 56 ? idx + 8 : idx - 8;
+  return (1n << BigInt(idx)) | (1n << BigInt(bit1Pos)) | (1n << BigInt(bit2Pos));
+}
+
+function completesAnyLine(boardMask: bigint, touchedBits: bigint): boolean {
+  for (let r = 0; r < 8; r++) {
+    const rowMask = ROW_MASK_64 << BigInt(r * 8);
+    if ((touchedBits & rowMask) !== 0n && (boardMask & rowMask) === rowMask) {
+      return true;
+    }
+  }
+  for (let c = 0; c < 8; c++) {
+    const colMask = COL_MASK_64 << BigInt(c);
+    if ((touchedBits & colMask) !== 0n && (boardMask & colMask) === colMask) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Memilih indeks petak (0 - 63) paling efektif untuk tembakan on-chain `fireSabotage`:
- * 1. WAJIB petak kosong pada (rivalBoard | rivalPendingInbox) agar 30 Mana tidak terbuang sia-sia.
- * 2. Menghindari melengkapi baris/kolom 7/8 milik lawan (jangan membantu lawan clear garis gratis!).
- * 3. Memprioritaskan area tengah papan (baris 2-5, kolom 2-5) agar memaksimalkan gangguan ruang 3x3 & 2x2.
+ * Memilih indeks petak (0 - 63) paling efektif untuk tembakan on-chain `fireSabotage` / `fireWeapon`:
+ * 1. WAJIB petak kosong pada (rivalBoard | rivalPendingInbox) agar Mana tidak terbuang sia-sia.
+ * 2. Untuk Frost Lock (`isFrostCluster = true`), memvalidasi seluruh klaster 3 petak L-shape (identik MonadianCombat.sol).
+ * 3. Menghindari melengkapi baris/kolom 7/8 milik lawan (jangan membantu lawan clear garis gratis!).
+ * 4. Memprioritaskan area tengah papan (baris 2-5, kolom 2-5) agar memaksimalkan gangguan ruang 3x3 & 2x2.
  */
 export function pickSmartSabotageBit(
   rivalBoard: bigint,
-  rivalPendingInbox: bigint = 0n
+  rivalPendingInbox: bigint = 0n,
+  isFrostCluster: boolean = false
 ): number | null {
   const occupied = rivalBoard | rivalPendingInbox;
   const centerSafe: number[] = [];
   const outerSafe: number[] = [];
+  const partialSafe: number[] = [];
   const fallbackEmpty: number[] = [];
 
   for (let idx = 0; idx < 64; idx++) {
@@ -55,12 +84,18 @@ export function pickSmartSabotageBit(
 
     const row = Math.floor(idx / 8);
     const col = idx % 8;
-    const withStone = occupied | (1n << BigInt(idx));
-    const rowMask = ROW_MASK_64 << BigInt(row * 8);
-    const colMask = COL_MASK_64 << BigInt(col);
+    const attackMask = isFrostCluster ? getFrostClusterMask(idx) : 1n << BigInt(idx);
+    const newlyAdded = attackMask & ~occupied;
+    const withStone = occupied | attackMask;
 
     // Hindari memberi lawan clear garis gratis (7/8 -> 8/8)
-    if ((withStone & rowMask) === rowMask || (withStone & colMask) === colMask) {
+    if (completesAnyLine(withStone, newlyAdded)) {
+      continue;
+    }
+
+    const isFullyEmptyCluster = (occupied & attackMask) === 0n;
+    if (isFrostCluster && !isFullyEmptyCluster) {
+      partialSafe.push(idx);
       continue;
     }
 
@@ -71,7 +106,14 @@ export function pickSmartSabotageBit(
     }
   }
 
-  const pool = centerSafe.length > 0 ? centerSafe : outerSafe.length > 0 ? outerSafe : fallbackEmpty;
+  const pool =
+    centerSafe.length > 0
+      ? centerSafe
+      : outerSafe.length > 0
+      ? outerSafe
+      : partialSafe.length > 0
+      ? partialSafe
+      : fallbackEmpty;
   if (pool.length === 0) return null;
   return pool[Math.floor(Math.random() * pool.length)];
 }
@@ -110,10 +152,10 @@ export function findRandomEmptyCell(board: bigint, sabotageMask: bigint): number
 
 /**
  * Mengonsumsi antrean serangan masuk (Asynchronous Combat Inbox) milik pemain saat giliran berikutnya.
- * Memproses:
- * 1. Glitch Stone: Menanam 1 batu titanium abu-abu pada petak kosong.
+ * Memproses 1:1 sesuai MonadianCombat.sol:
+ * 1. Glitch Stone: Menanam 1 batu pada petak kosong.
  * 2. Toxic Hand: Mengaktifkan status kutukan tangan (balok 3x3 raksasa).
- * 3. Frost Lock: Mengurangi timer 5 detik dan membekukan papan sesaat.
+ * 3. Frost Lock: Menanam klaster 3 batu Frost L-shape + membekukan comboStreak & memangkas 50% mana langkah berikutnya.
  */
 export function consumePlayerInbox(
   pendingAttacks: CombatAttack[],
@@ -123,6 +165,7 @@ export function consumePlayerInbox(
   newBoard: bigint;
   newSabotageMask: bigint;
   hasToxicCurse: boolean;
+  frostComboFreeze: boolean;
   timePenaltySeconds: number;
   consumed: CombatAttack[];
   addedStonesCount: number;
@@ -130,7 +173,8 @@ export function consumePlayerInbox(
   let newBoard = currentBoard;
   let newSabotageMask = currentSabotage;
   let hasToxicCurse = false;
-  let timePenaltySeconds = 0;
+  let frostComboFreeze = false;
+  const timePenaltySeconds = 0;
   let addedStonesCount = 0;
 
   for (const attack of pendingAttacks) {
@@ -145,7 +189,14 @@ export function consumePlayerInbox(
     } else if (attack.type === 'toxic') {
       hasToxicCurse = true;
     } else if (attack.type === 'frost') {
-      timePenaltySeconds += 5;
+      frostComboFreeze = true;
+      const anchor = pickSmartSabotageBit(newBoard, newSabotageMask, true);
+      if (anchor !== null) {
+        const cluster = getFrostClusterMask(anchor);
+        newSabotageMask |= cluster;
+        newBoard |= cluster;
+        addedStonesCount += 3;
+      }
     }
   }
 
@@ -153,6 +204,7 @@ export function consumePlayerInbox(
     newBoard,
     newSabotageMask,
     hasToxicCurse,
+    frostComboFreeze,
     timePenaltySeconds,
     consumed: [...pendingAttacks],
     addedStonesCount,

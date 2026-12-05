@@ -16,6 +16,8 @@ contracts/crytic-export/
 # Vercel & Environment
 .vercel
 .env
+.env.local
+.env.*.local
 .DS_Store
 
 # Temporary Playwright Logs & Test Captures

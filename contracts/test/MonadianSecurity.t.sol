@@ -457,4 +457,210 @@ contract MonadianSecurityTest is Test {
         // Saldo Vault tepat sama dengan totalClaimable + communityTreasury
         assertEq(address(vault).balance, vault.totalClaimable() + vault.communityTreasury());
     }
+
+    /// @notice [C-1] Setelah durationSeconds berakhir, pecundang TIDAK boleh memanggil claimTimeout untuk mencuri pot juara!
+    function test_C_1_RevertPostTimerClaimTimeoutHijack() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        // Player 1 mencetak skor, Player 2 diam (skor 0)
+        vm.prank(player1);
+        game.makeMove(roundId, 0, 0, 0);
+
+        // Waktu ronde 60 detik berakhir (sekarang t = start + 69 > start + 60 dan > lastMove + 8)
+        vm.warp(block.timestamp + 69);
+
+        // Pecundang (player2) mencoba claimTimeout pada juara (player1) -> MUST REVERT!
+        vm.prank(player2);
+        vm.expectRevert("Round duration expired");
+        game.claimTimeout(roundId, player1);
+
+        // Hanya endRoundByTimer yang sah, dan Player 1 tetap menang!
+        vm.prank(player2);
+        game.endRoundByTimer(roundId);
+        assertEq(game.champions(roundId), player1);
+        assertEq(vault.claimable(player1), 0.19 ether);
+        assertEq(vault.claimable(player2), 0);
+    }
+
+    /// @notice [H-1] Sponsor eksternal dapat membatalkan ronde macet setelah MATCHMAKING_TIMEOUT & menarik 100% bounty
+    function test_H_1_SponsorCanCancelStalledMatchmakingAfterTimeout() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        // Sponsor menyetor bounty, tetapi hanya 0 atau 1 pemain yang join lalu host menghilang
+        vm.prank(sponsor);
+        vault.depositSponsorBounty{value: 2 ether}(roundId);
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        // Sebelum timeout, sponsor belum boleh membatalkan
+        vm.prank(sponsor);
+        vm.expectRevert("Not authorized to cancel");
+        game.cancelRound(roundId);
+
+        // Setelah MATCHMAKING_TIMEOUT, sponsor berhak membatalkan & menarik penuh 2 ether + player1 mendapat refund 0.1 ether
+        vm.warp(block.timestamp + game.MATCHMAKING_TIMEOUT());
+        vm.prank(sponsor);
+        game.cancelRound(roundId);
+
+        assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.CANCELLED));
+
+        uint256 sponsorBefore = sponsor.balance;
+        vm.prank(sponsor);
+        vault.claimSponsorRefund(roundId);
+        assertEq(sponsor.balance - sponsorBefore, 2 ether);
+
+        uint256 p1Before = player1.balance;
+        vm.prank(player1);
+        vault.claimPrize();
+        assertEq(player1.balance - p1Before, 0.1 ether);
+        assertEq(address(vault).balance, 0);
+    }
+
+    /// @notice [L-2 & L-5] Eliminated player tidak bisa menyalahgunakan stale session binding & pemilik dapat revokeSessionKey
+    function test_L_2_L_5_SessionKeyRevocationAndPreJoinCleanup() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(3, true, false));
+
+        uint64 expiry = uint64(block.timestamp + 30 minutes);
+
+        // Player 1 join dan tidak sengaja mengikat alamat player2 sebagai sessionKey SEBELUM player2 join
+        vm.prank(player1);
+        game.joinRoundWithSession{value: 0.1 ether}(roundId, player2, expiry);
+
+        // Player 2 join -> binding lama pada roundSessionKeys[roundId][player2] otomatis terhapus!
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player3);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        // Eliminasi player2 via AFK
+        vm.warp(block.timestamp + 10);
+        vm.prank(player1);
+        game.claimTimeout(roundId, player2);
+
+        // Player 2 yang sudah tereliminasi mencoba makeMove -> MUST REVERT (tidak fall-through ke player1!)
+        vm.prank(player2);
+        vm.expectRevert("Player eliminated");
+        game.makeMove(roundId, 0, 0, 0);
+
+        // Player 1 authorize sessionKey1 lalu revokeSessionKey -> sessionKey1 langsung ditolak
+        vm.prank(player1);
+        game.authorizeSessionKey(roundId, sessionKey1, uint64(block.timestamp + 30 minutes));
+
+        vm.prank(attacker);
+        vm.expectRevert("Not session key owner");
+        game.revokeSessionKey(roundId, sessionKey1);
+
+        vm.prank(player1);
+        game.revokeSessionKey(roundId, sessionKey1);
+
+        vm.prank(sessionKey1);
+        vm.expectRevert("Player eliminated");
+        game.makeMove(roundId, 0, 0, 0);
+    }
+
+    /// @notice [L-3] TOXIC_HAND ke target dengan inbox penuh (3 charges) revert alih-alih membakar 60 Mana diam-diam
+    function test_L_3_RevertToxicHandWhenInboxFull() public {
+        MonadianCombat c2 = new MonadianCombat();
+        MonadianVault v2 = new MonadianVault();
+        MonadianGameHarness hGame = new MonadianGameHarness(address(c2), address(v2));
+        c2.setGameContract(address(hGame));
+        v2.setGameContract(address(hGame));
+
+        vm.prank(host);
+        uint256 roundId = hGame.createRound(_defaultConfig(2, true, true));
+
+        vm.prank(player1);
+        hGame.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        hGame.joinRound{value: 0.1 ether}(roundId);
+
+        // Bangun mana >= 240 untuk player1 dengan line clears di combo tinggi
+        uint256 snap = vm.snapshotState();
+        vm.prank(player1);
+        hGame.makeMove(roundId, 0, 0, 0);
+        uint64 mask0 = hGame.getPlayerState(roundId, player1).board;
+        vm.revertToState(snap);
+
+        uint64 preBoard = (uint64(0xFF) | uint64(0x0101010101010101)) & ~mask0;
+        hGame.setBoardAndComboForTest(roundId, player1, preBoard, 25, 0);
+        vm.prank(player1);
+        hGame.makeMove(roundId, 0, 0, 0); // +337 mana
+
+        uint32 manaBefore = hGame.getPlayerState(roundId, player1).mana;
+        assertTrue(manaBefore >= 240);
+
+        // 3x TOXIC_HAND berhasil mengisi penuh MAX_PENDING_TOXIC = 3
+        vm.startPrank(player1);
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+
+        // Tembakan ke-4 MUST REVERT & Mana tidak terbakar
+        uint32 manaAfter3 = hGame.getPlayerState(roundId, player1).mana;
+        vm.expectRevert("Target toxic inbox full");
+        hGame.fireWeapon(roundId, player2, AttackType.TOXIC_HAND, 0);
+        vm.stopPrank();
+
+        assertEq(hGame.getPlayerState(roundId, player1).mana, manaAfter3);
+    }
+
+    /// @notice [L-4] Tie-breaker berbasis skill di endRoundByTimer (score -> mana -> comboStreak -> lastMoveTimestamp)
+    function test_L_4_SkillBasedTieBreakerOnTimerEnd() public {
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        // Player 1 join lebih dulu, Player 2 join belakangan
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        // Player 1 melangkah pada t+1 (score = 5), Player 2 melangkah lebih baru pada t+5 (score = 5)
+        vm.warp(block.timestamp + 1);
+        vm.prank(player1);
+        game.makeMove(roundId, 0, 0, 0);
+
+        vm.warp(block.timestamp + 4);
+        vm.prank(player2);
+        game.makeMove(roundId, 0, 0, 0);
+
+        // Kedua pemain skor sama (5), mana sama (0), combo sama (0), tetapi Player 2 lebih aktif (lastMoveTimestamp lebih baru)
+        vm.warp(block.timestamp + 60);
+        game.endRoundByTimer(roundId);
+        assertEq(game.champions(roundId), player2);
+    }
+
+    /// @notice [L-6] depositSponsorBounty ditolak jika MATCHMAKING sudah timeout atau ronde ACTIVE sudah melewati durationSeconds
+    function test_L_6_RevertBountyAfterMatchmakingTimeoutOrRoundExpiry() public {
+        vm.prank(host);
+        uint256 r1 = game.createRound(_defaultConfig(2, true, true));
+
+        // Setelah MATCHMAKING_TIMEOUT, tidak boleh menyetor bounty ke lobi mati
+        vm.warp(block.timestamp + game.MATCHMAKING_TIMEOUT());
+        vm.prank(sponsor);
+        vm.expectRevert("Round not open for bounty");
+        vault.depositSponsorBounty{value: 0.5 ether}(r1);
+
+        // Untuk ronde ACTIVE yang durasinya sudah berakhir, bounty juga ditolak
+        vm.prank(host);
+        uint256 r2 = game.createRound(_defaultConfig(2, true, true));
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(r2);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(r2);
+
+        vm.warp(block.timestamp + 61);
+        vm.prank(sponsor);
+        vm.expectRevert("Round not open for bounty");
+        vault.depositSponsorBounty{value: 0.5 ether}(r2);
+    }
 }

@@ -21,6 +21,7 @@ interface HostArenaViewProps {
   onStartGame: () => void;
   onBackToLobby: () => void;
   isOnChainRound?: boolean;
+  isRoundCreator?: boolean;
   sessionBalanceMon?: string;
   isFundingSession?: boolean;
   onFundSessionKey?: () => void;
@@ -34,6 +35,7 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
   onStartGame,
   onBackToLobby,
   isOnChainRound = false,
+  isRoundCreator = true,
   sessionBalanceMon = '0',
   isFundingSession = false,
   onFundSessionKey,
@@ -92,12 +94,14 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
       : `${(parseFloat(config.entryFeeMon) * (config.maxPlayers || 16)).toFixed(2)} MON`;
 
   const handleStart = () => {
+    if (isOnChainRound && !isRoundCreator) return;
     sounds.playPickup();
     onStartGame();
   };
 
   const sessionGasNum = Number(sessionBalanceMon || '0');
-  const isSessionFunded = sessionGasNum >= 0.05;
+  const isSessionFunded = sessionGasNum >= 0.06;
+  const canStartOnChain = !isOnChainRound || isRoundCreator;
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col justify-between items-center text-center select-none font-quicksand bg-gradient-to-b from-[#FFF5F7] via-[#FFF0F4] to-[#FFE4EC] text-[#241022] p-3 sm:p-5 overflow-y-auto scrollbar-none relative z-10">
@@ -201,7 +205,7 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
             <span>{language === 'id' ? 'PESERTA SIAP' : 'CONTENDERS READY'}</span>
           </span>
           <span className="font-mono text-[#FF3366] bg-[#FFEBF1] border border-[#FCD2DF] px-2.5 py-0.5 rounded-full text-[10px] font-bold">
-            {joinedPlayers.length} {language === 'id' ? 'Pemain' : 'Players'}
+            {joinedPlayers.length} / {config.maxPlayers || 16} {language === 'id' ? 'Pemain' : 'Players'}
           </span>
         </div>
 
@@ -235,20 +239,36 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
 
       {/* 5. PRIMARY CTA START BUTTON + CANCEL & REFUND BUTTON */}
       <div className="w-full max-w-[365px] flex-shrink-0 pt-1 pb-1 flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={handleStart}
-          className="w-full h-13 sm:h-14 rounded-[22px] sm:rounded-[24px] bg-[#FF5C7A] text-white border-b-[5px] border-[#D81B60] shadow-[0_10px_25px_rgba(255,92,122,0.38)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-sm sm:text-base tracking-wider uppercase select-none group px-4"
-        >
-          <Flame className="w-5 h-5 fill-white text-white group-hover:scale-110 transition-transform animate-bounce flex-shrink-0" />
-          <span className="truncate">
-            {language === 'id'
-              ? `MULAI PERTANDINGAN (${joinedPlayers.length > 1 ? `${joinedPlayers.length}P REAL PVP` : '1V1 PVP'})`
-              : `START BATTLE (${joinedPlayers.length > 1 ? `${joinedPlayers.length}P REAL PVP` : '1V1 PVP'})`}
-          </span>
-        </button>
+        {canStartOnChain ? (
+          <button
+            type="button"
+            data-host-start-btn
+            onClick={handleStart}
+            disabled={isOnChainRound && joinedPlayers.length < 2}
+            className="w-full h-13 sm:h-14 rounded-[22px] sm:rounded-[24px] bg-[#FF5C7A] text-white border-b-[5px] border-[#D81B60] shadow-[0_10px_25px_rgba(255,92,122,0.38)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-sm sm:text-base tracking-wider uppercase select-none group px-4 disabled:opacity-55 disabled:cursor-not-allowed"
+          >
+            <Flame className="w-5 h-5 fill-white text-white group-hover:scale-110 transition-transform animate-bounce flex-shrink-0" />
+            <span className="truncate">
+              {language === 'id'
+                ? `MULAI PERTANDINGAN (${joinedPlayers.length > 1 ? `${joinedPlayers.length}P REAL PVP` : 'MIN 2 PEMAIN'})`
+                : `START BATTLE (${joinedPlayers.length > 1 ? `${joinedPlayers.length}P REAL PVP` : 'MIN 2 PLAYERS'})`}
+            </span>
+          </button>
+        ) : (
+          <div
+            data-guest-waiting-banner
+            className="w-full py-3 px-4 rounded-[22px] bg-white border-2 border-[#FFD8E3] text-[#795B6B] font-comfortaa font-bold text-xs flex items-center justify-center gap-2 shadow-xs"
+          >
+            <span className="animate-pulse">⏳</span>
+            <span>
+              {language === 'id'
+                ? `Menunggu Host Memulai (${joinedPlayers.length}/${config.maxPlayers || 16})...`
+                : `Waiting for Host to Start (${joinedPlayers.length}/${config.maxPlayers || 16})...`}
+            </span>
+          </div>
+        )}
 
-        {isOnChainRound && onCancelRound && (
+        {isOnChainRound && isRoundCreator && onCancelRound && (
           <button
             type="button"
             onClick={onCancelRound}

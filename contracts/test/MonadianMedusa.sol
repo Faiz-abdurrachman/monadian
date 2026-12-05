@@ -120,6 +120,30 @@ contract MonadianMedusa {
         }
     }
 
+    function action_endRoundByTimer(uint8 roundIdx) external {
+        if (rounds.length == 0) return;
+        uint256 rid = rounds[roundIdx % rounds.length];
+        if (game.roundStatuses(rid) != RoundStatus.ACTIVE) return;
+
+        HEVM.warp(block.timestamp + 65);
+        try game.endRoundByTimer(rid) {} catch {}
+        uint256 b = vault.totalBurned();
+        if (b >= lastObservedBurned) {
+            lastObservedBurned = b;
+        }
+    }
+
+    function action_sponsorCancelAfterTimeout(uint8 roundIdx, uint8 actorIdx) external {
+        if (rounds.length == 0) return;
+        uint256 rid = rounds[roundIdx % rounds.length];
+        if (game.roundStatuses(rid) != RoundStatus.MATCHMAKING) return;
+
+        address actor = actors[actorIdx % 4];
+        HEVM.warp(block.timestamp + game.MATCHMAKING_TIMEOUT());
+        HEVM.prank(actor);
+        try game.cancelRound(rid) {} catch {}
+    }
+
     function action_claimPrize(uint8 actorIdx) external {
         address actor = actors[actorIdx % 4];
         if (vault.claimable(actor) == 0) return;

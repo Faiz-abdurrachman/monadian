@@ -234,6 +234,7 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                   key={idx}
                   data-cell-index={idx}
                   data-sabotage-cell="true"
+                  onClick={() => onCellClick?.(col, row)}
                   className={`relative w-full h-full rounded-full bg-gradient-to-b from-sky-100 via-sky-300 to-slate-400 border border-white/80 shadow-[0_3px_8px_rgba(56,189,248,0.35)] flex items-center justify-center transition-transform ${
                     isClearing
                       ? 'animate-[blastShatter_420ms_cubic-bezier(0.2,0.8,0.2,1)_forwards] z-20 shadow-[0_0_24px_rgba(56,189,248,0.9)]'
