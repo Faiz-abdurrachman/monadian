@@ -6,10 +6,14 @@ import {
   Copy,
   Check,
   Camera,
+  Droplets,
+  KeyRound,
+  Wallet,
 } from 'lucide-react';
 import { useLanguage } from '../locales/LanguageContext';
 import { LanguageToggle } from './LanguageToggle';
 import { sounds } from '../engine/audio';
+import type { WalletAuthMethod } from '../engine/sessionKey';
 
 export interface GuestRoomInfo {
   roomCode: string;
@@ -32,9 +36,21 @@ interface LobbyLandingViewProps {
   sessionAddress?: string | null;
   guestRoomInfo?: GuestRoomInfo | null;
   userAddress?: string | null;
+  authMethod?: WalletAuthMethod | null;
+  googleEmail?: string | null;
+  isPrivyConfigured?: boolean;
+  isGoogleAuthenticating?: boolean;
+  onLoginWithGoogle?: () => void;
+  onExportGoogleWallet?: () => void;
   isConnectingWallet?: boolean;
   onConnectWallet?: () => void;
   onDisconnectWallet?: () => void;
+  mainBalanceMon?: string;
+  isTestnetFaucetAvailable?: boolean;
+  isFaucetEligible?: boolean;
+  isClaimingFaucet?: boolean;
+  onClaimFaucet?: () => void;
+  onOpenFaucetModal?: () => void;
   claimableMon?: string;
   isClaimingVault?: boolean;
   onClaimVaultBalance?: () => void;
@@ -42,6 +58,27 @@ interface LobbyLandingViewProps {
   isClaimingSponsorRefund?: boolean;
   onClaimSponsorRefund?: () => void;
 }
+
+const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path
+      fill="#4285F4"
+      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.57.38-2.29V6.61H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1C6.23 6.88 8.88 4.77 12 4.77z"
+    />
+  </svg>
+);
 
 export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   onEnterArena,
@@ -51,9 +88,21 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   onJoinRoom,
   guestRoomInfo,
   userAddress,
+  authMethod,
+  googleEmail,
+  isPrivyConfigured,
+  isGoogleAuthenticating,
+  onLoginWithGoogle,
+  onExportGoogleWallet,
   isConnectingWallet,
   onConnectWallet,
   onDisconnectWallet,
+  mainBalanceMon = '0',
+  isTestnetFaucetAvailable = false,
+  isFaucetEligible = false,
+  isClaimingFaucet = false,
+  onClaimFaucet,
+  onOpenFaucetModal,
   claimableMon,
   isClaimingVault,
   onClaimVaultBalance,
@@ -64,6 +113,8 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   const { language } = useLanguage();
   const [copied, setCopied] = React.useState<boolean>(false);
 
+  const numericMainBalance = Number.isFinite(Number(mainBalanceMon)) ? Number(mainBalanceMon) : 0;
+
   const handleStartClassic = () => {
     sounds.playPickup();
     onEnterArena();
@@ -71,8 +122,14 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
 
   const handleStartArena = () => {
     sounds.playPickup();
-    if (!userAddress && onConnectWallet) {
-      onConnectWallet();
+    if (!userAddress) {
+      const hasInjectedWallet =
+        typeof window !== 'undefined' && Boolean((window as unknown as { ethereum?: unknown }).ethereum);
+      if (!hasInjectedWallet && isPrivyConfigured && onLoginWithGoogle) {
+        onLoginWithGoogle();
+      } else if (onConnectWallet) {
+        onConnectWallet();
+      }
     } else {
       onOpenCreateArena();
     }
@@ -81,7 +138,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   const handleCopyAddress = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (userAddress) {
-      navigator.clipboard.writeText(userAddress);
+      navigator.clipboard?.writeText(userAddress).catch(() => {});
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -136,6 +193,34 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
           </button>
         </div>
       </header>
+
+      {/* Welcome Low-Balance Monad Testnet Faucet Banner */}
+      {userAddress && isFaucetEligible && onClaimFaucet && (
+        <div
+          data-faucet-banner
+          className="w-full max-w-[360px] sm:max-w-[380px] flex-shrink-0 p-2.5 my-1 rounded-2xl bg-gradient-to-r from-sky-100 via-indigo-50 to-sky-100 border-2 border-sky-300 shadow-sm text-left flex items-center justify-between gap-2 z-20"
+        >
+          <div className="leading-tight min-w-0">
+            <span className="text-[10px] font-comfortaa font-extrabold text-indigo-800 block truncate">
+              🎁 {language === 'id' ? 'Baru di Monad Testnet?' : 'New to Monad Testnet?'}
+            </span>
+            <span className="text-[11px] font-comfortaa font-bold text-[#241022] block truncate">
+              {language === 'id' ? 'Klaim 1.0 MON gratis buat main PvP!' : 'Claim 1.0 free MON to play PvP!'}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-claim-faucet-btn
+            onClick={onClaimFaucet}
+            disabled={isClaimingFaucet}
+            className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#6366F1] text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer disabled:opacity-60 flex-shrink-0"
+          >
+            {isClaimingFaucet
+              ? (language === 'id' ? 'MENGKLAIM...' : 'CLAIMING...')
+              : (language === 'id' ? '⚡ KLAIM 1 MON' : '⚡ CLAIM 1 MON')}
+          </button>
+        </div>
+      )}
 
       {/* Vault Claimable Prize / Refund Banner (Pull-Over-Push Recovery) */}
       {userAddress && claimableMon && Number(claimableMon) > 0 && onClaimVaultBalance && (
@@ -237,7 +322,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
             <img
               src="/assets/homepage/bunny_connected.png"
               alt="Monadian Happy Mascot"
-              className="w-[245px] sm:w-[270px] max-w-full h-auto object-contain drop-shadow-[0_16px_32px_rgba(255,100,140,0.22)] select-none pointer-events-none"
+              className="w-[225px] sm:w-[250px] max-w-full h-auto object-contain drop-shadow-[0_16px_32px_rgba(255,100,140,0.22)] select-none pointer-events-none"
               style={{ aspectRatio: '1040 / 1620' }}
             />
           ) : (
@@ -245,7 +330,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
             <img
               src="/assets/homepage/bunny_disconnected.png"
               alt="Monadian Shy Mascot"
-              className="w-[210px] sm:w-[235px] max-w-full h-auto object-contain drop-shadow-[0_16px_32px_rgba(255,100,140,0.22)] select-none pointer-events-none"
+              className="w-[185px] sm:w-[215px] max-w-full h-auto object-contain drop-shadow-[0_16px_32px_rgba(255,100,140,0.22)] select-none pointer-events-none"
               style={{ aspectRatio: '972 / 1852' }}
             />
           )}
@@ -253,17 +338,33 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
 
         {/* SECTION - PLAYER STATUS (Connected vs Disconnected Wallet Card) */}
         {/* Overlaps the bottom of the bunny directly like Figma */}
-        <div className={`w-full relative z-30 ${userAddress ? '-mt-24 sm:-mt-28' : '-mt-28 sm:-mt-32'}`}>
-          <div className="w-full bg-white/95 backdrop-blur-md rounded-[28px] sm:rounded-[32px] border-2 border-[#FFD8E2] shadow-[0_8px_25px_rgba(255,182,193,0.28)] p-3.5 sm:p-4 flex flex-col items-center gap-2 sm:gap-2.5">
+        <div className={`w-full relative z-30 ${userAddress ? '-mt-24 sm:-mt-28' : '-mt-24 sm:-mt-28'}`}>
+          <div className="w-full bg-white/95 backdrop-blur-md rounded-[28px] sm:rounded-[32px] border-2 border-[#FFD8E2] shadow-[0_8px_25px_rgba(255,182,193,0.28)] p-3.5 sm:p-4 flex flex-col items-center gap-2">
             {userAddress ? (
               /* ---------------- STATE A: CONNECTED TO MONAD ---------------- */
               <>
-                <span className="text-xs sm:text-sm font-comfortaa font-bold text-[#3B1F2D]">
-                  {language === 'id' ? 'Terhubung ke Monad' : 'Connected to Monad'}
-                </span>
+                <div className="w-full flex items-center justify-between gap-2 px-1">
+                  <span className="text-[11px] sm:text-xs font-comfortaa font-bold text-[#3B1F2D] truncate">
+                    {authMethod === 'google'
+                      ? `Google • ${googleEmail || (language === 'id' ? 'Wallet Otomatis' : 'Embedded Wallet')}`
+                      : language === 'id'
+                      ? 'Wallet Web3 • Monad'
+                      : 'Web3 Wallet • Monad'}
+                  </span>
+                  <span
+                    data-wallet-balance-pill
+                    className={`text-[10px] sm:text-[11px] font-comfortaa font-extrabold px-2 py-0.5 rounded-full border flex-shrink-0 ${
+                      numericMainBalance >= 0.5
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}
+                  >
+                    {numericMainBalance.toFixed(4)} MON
+                  </span>
+                </div>
 
                 {/* Juicy Pastel Pill with Connected Address */}
-                <div className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F8A0CB] via-[#F472B6] to-[#F8A0CB] text-white shadow-xs flex items-center justify-between gap-2">
+                <div className="w-full py-2 px-3.5 rounded-full bg-gradient-to-r from-[#F8A0CB] via-[#F472B6] to-[#F8A0CB] text-white shadow-xs flex items-center justify-between gap-2">
                   <span className="font-comfortaa font-bold text-xs sm:text-sm tracking-wide truncate">
                     {formatAddress(userAddress)}
                   </span>
@@ -281,7 +382,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                         type="button"
                         onClick={onDisconnectWallet}
                         className="p-1 rounded-full bg-white/20 hover:bg-rose-500 text-white transition-all cursor-pointer"
-                        title={language === 'id' ? 'Putuskan Wallet' : 'Disconnect'}
+                        title={language === 'id' ? 'Putuskan Akun' : 'Disconnect'}
                       >
                         <LogOut className="w-3.5 h-3.5 text-white" />
                       </button>
@@ -289,12 +390,40 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                   </div>
                 </div>
 
+                {/* Utility Row: Testnet Faucet + Google Wallet Backup Key */}
+                {(isTestnetFaucetAvailable || (authMethod === 'google' && onExportGoogleWallet)) && (
+                  <div className="w-full flex items-center gap-1.5">
+                    {isTestnetFaucetAvailable && onOpenFaucetModal && (
+                      <button
+                        type="button"
+                        data-open-faucet-btn
+                        onClick={onOpenFaucetModal}
+                        className="flex-1 py-1.5 px-2.5 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-comfortaa font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer active:scale-98 transition-all"
+                      >
+                        <Droplets className="w-3.5 h-3.5 text-sky-600" />
+                        <span>{language === 'id' ? 'Faucet Gratis' : 'Free Faucet'}</span>
+                      </button>
+                    )}
+                    {authMethod === 'google' && onExportGoogleWallet && (
+                      <button
+                        type="button"
+                        data-export-wallet-btn
+                        onClick={onExportGoogleWallet}
+                        className="flex-1 py-1.5 px-2.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-comfortaa font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer active:scale-98 transition-all"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                        <span>{language === 'id' ? 'Backup Key' : 'Backup Key'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* SCAN QR CAMERA BUTTON TO JOIN ARENA */}
                 {onOpenQrScanner && (
                   <button
                     type="button"
                     onClick={onOpenQrScanner}
-                    className="w-full py-2 px-3 rounded-full bg-[#FFF0F4] hover:bg-pink-100/70 border border-[#FCD2DF] text-[#A12D4C] shadow-xs active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-bold text-xs tracking-wider select-none mt-0.5"
+                    className="w-full py-2 px-3 rounded-full bg-[#FFF0F4] hover:bg-pink-100/70 border border-[#FCD2DF] text-[#A12D4C] shadow-xs active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-bold text-xs tracking-wider select-none"
                   >
                     <Camera className="w-3.5 h-3.5 text-[#FF3366]" />
                     <span>{language === 'id' ? 'SCAN QR ARENA (KAMERA)' : 'SCAN ARENA QR (CAMERA)'}</span>
@@ -302,23 +431,56 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                 )}
               </>
             ) : (
-              /* ---------------- STATE B: NO WALLET CONNECTED --------------- */
+              /* ---------------- STATE B: DUAL-AUTH ONBOARDING -------------- */
               <>
-                <span className="text-xs sm:text-sm font-comfortaa font-bold text-[#3B1F2D]">
-                  {language === 'id' ? 'Belum Terhubung' : 'No Wallet Connected'}
+                <span className="text-xs font-comfortaa font-bold text-[#3B1F2D]">
+                  {language === 'id' ? 'Masuk untuk Main PvP Monad' : 'Sign in to Play Monad PvP'}
                 </span>
 
-                {/* Primary Connect Button */}
+                {/* Primary Beginner Option: Login with Google (Auto Embedded Wallet) */}
+                {onLoginWithGoogle && (
+                  <button
+                    type="button"
+                    data-google-login-btn
+                    onClick={onLoginWithGoogle}
+                    disabled={isGoogleAuthenticating}
+                    className="w-full py-2.5 px-3.5 rounded-full bg-white hover:bg-[#FFF5F8] border-2 border-[#FBCFE8] text-[#241022] font-comfortaa font-extrabold text-xs sm:text-[13px] shadow-[0_4px_14px_rgba(255,140,175,0.22)] active:scale-[0.98] transition-all flex items-center justify-between gap-1.5 cursor-pointer disabled:opacity-70"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <GoogleGIcon className="w-4 h-4 flex-shrink-0" />
+                      <span className="whitespace-nowrap">
+                        {isGoogleAuthenticating
+                          ? language === 'id'
+                            ? 'Menyiapkan Wallet...'
+                            : 'Creating Wallet...'
+                          : language === 'id'
+                          ? 'Masuk dengan Google'
+                          : 'Sign in with Google'}
+                      </span>
+                    </span>
+                    <span className="text-[9px] font-quicksand font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-[#D11648] flex-shrink-0 whitespace-nowrap">
+                      {language === 'id' ? 'Wallet Otomatis' : 'Auto Wallet'}
+                    </span>
+                  </button>
+                )}
+
+                {/* Classic Web3 Wallet Button (MetaMask / Rabby) */}
                 <button
                   type="button"
+                  data-wallet-login-btn
                   onClick={onConnectWallet}
                   disabled={isConnectingWallet}
-                  className="w-full py-3 sm:py-3.5 px-6 rounded-full bg-gradient-to-r from-[#FF5170] via-[#FF3B62] to-[#FF2D55] text-white font-comfortaa font-extrabold text-sm sm:text-base shadow-[0_4px_16px_rgba(255,61,98,0.4)] hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
+                  className="w-full py-2.5 sm:py-3 px-5 rounded-full bg-gradient-to-r from-[#FF5170] via-[#FF3B62] to-[#FF2D55] text-white font-comfortaa font-extrabold text-xs sm:text-sm shadow-[0_4px_16px_rgba(255,61,98,0.38)] hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
                 >
+                  <Wallet className="w-4 h-4 text-white flex-shrink-0" />
                   <span>
                     {isConnectingWallet
-                      ? (language === 'id' ? 'Menghubungkan...' : 'Connecting...')
-                      : (language === 'id' ? 'Hubungkan Wallet' : 'Connect Wallet')}
+                      ? language === 'id'
+                        ? 'Menghubungkan...'
+                        : 'Connecting...'
+                      : language === 'id'
+                      ? 'Hubungkan Wallet (MetaMask)'
+                      : 'Connect Wallet (MetaMask)'}
                   </span>
                   <ArrowRight className="w-4 h-4 text-white stroke-[2.5]" />
                 </button>
@@ -328,7 +490,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenQrScanner}
-                    className="w-full py-2 px-3 rounded-full bg-[#FFF0F4] hover:bg-pink-100/70 border border-[#FCD2DF] text-[#A12D4C] shadow-xs active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer font-comfortaa font-bold text-xs tracking-wider select-none mt-0.5"
+                    className="w-full py-1.5 px-3 rounded-full bg-[#FFF0F4] hover:bg-pink-100/70 border border-[#FCD2DF] text-[#A12D4C] shadow-xs active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer font-comfortaa font-bold text-[11px] tracking-wider select-none"
                   >
                     <Camera className="w-3.5 h-3.5 text-[#FF3366]" />
                     <span>{language === 'id' ? 'SCAN QR ARENA (KAMERA)' : 'SCAN ARENA QR (CAMERA)'}</span>

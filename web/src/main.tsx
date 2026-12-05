@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { LanguageProvider } from './locales/LanguageContext';
+import { AuthBridgeProvider } from './providers/AuthBridgeProvider';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -57,7 +58,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <LanguageProvider>
-        <App />
+        <AuthBridgeProvider>
+          <App />
+        </AuthBridgeProvider>
       </LanguageProvider>
     </ErrorBoundary>
   </React.StrictMode>

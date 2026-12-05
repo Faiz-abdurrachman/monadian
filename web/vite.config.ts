@@ -12,11 +12,18 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) return 'vendor-three';
-          if (id.includes('node_modules/viem') || id.includes('node_modules/@noble') || id.includes('node_modules/@scure')) {
+          if (id.includes('/node_modules/three/')) return 'vendor-three';
+          if (
+            id.includes('/node_modules/viem/') ||
+            id.includes('/node_modules/@noble/') ||
+            id.includes('/node_modules/@scure/')
+          ) {
             return 'vendor-viem';
           }
-          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+          if (
+            id.includes('/node_modules/react/') ||
+            id.includes('/node_modules/react-dom/')
+          ) {
             return 'vendor-react';
           }
           return undefined;

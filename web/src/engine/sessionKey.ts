@@ -233,9 +233,13 @@ async function estimateTightFees(): Promise<{
   }
 }
 
+export type WalletAuthMethod = 'wallet' | 'google';
+
 export class SessionKeyManager {
   private sessionAccount: ReturnType<typeof privateKeyToAccount> | null = null;
   private userAddress: Address | null = null;
+  private customProvider: any | null = null;
+  private authMethod: WalletAuthMethod | null = null;
   private registeredRounds: Set<string> = new Set();
   // Antrean sekuensial untuk mencegah bentrok nonce & throttle reserve balance (< 10 MON) Monad
   private sessionTxQueue: Promise<unknown> = Promise.resolve();
@@ -287,7 +291,45 @@ export class SessionKeyManager {
     return this.userAddress;
   }
 
+  public getAuthMethod(): WalletAuthMethod | null {
+    if (this.authMethod) return this.authMethod;
+    return this.getUserAddress() ? 'wallet' : null;
+  }
+
+  /**
+   * Mengikat EIP-1193 provider eksternal (mis. Embedded Wallet dari Login Google via Privy)
+   * agar seluruh transaksi utama (createRound, joinRound, fundSessionKey, claimPrize) berjalan mulus.
+   */
+  public setExternalWallet(provider: any, address: Address, method: WalletAuthMethod = 'google'): void {
+    this.customProvider = provider;
+    this.userAddress = address;
+    this.authMethod = method;
+    safeSessionSet(USER_ADDRESS_STORAGE, address);
+    if (!this.sessionAccount) {
+      this.loadOrCreateSessionKey();
+    }
+  }
+
+  public clearExternalWallet(): void {
+    this.customProvider = null;
+    if (this.authMethod === 'google') {
+      this.authMethod = null;
+      this.userAddress = null;
+      safeSessionRemove(USER_ADDRESS_STORAGE);
+    }
+  }
+
+  private getActiveEthereumProvider(): any | null {
+    if (this.customProvider) return this.customProvider;
+    if (typeof window !== 'undefined' && (window as unknown as { ethereum?: any }).ethereum) {
+      return (window as unknown as { ethereum: any }).ethereum;
+    }
+    return null;
+  }
+
   public disconnect(): void {
+    this.customProvider = null;
+    this.authMethod = null;
     this.userAddress = null;
     this.sessionAccount = null;
     this.registeredRounds.clear();
@@ -324,6 +366,8 @@ export class SessionKeyManager {
     }
 
     const account = accounts[0] as Address;
+    this.customProvider = null;
+    this.authMethod = 'wallet';
     this.userAddress = account;
     safeSessionSet(USER_ADDRESS_STORAGE, account);
 
@@ -339,11 +383,10 @@ export class SessionKeyManager {
   }
 
   public async switchOrAddMonadChain(): Promise<boolean> {
-    if (typeof window === 'undefined' || !(window as unknown as { ethereum?: unknown }).ethereum) {
+    const ethereum = this.getActiveEthereumProvider();
+    if (!ethereum) {
       return false;
     }
-
-    const ethereum = (window as unknown as { ethereum: any }).ethereum;
 
     const currentChainHex = await ethereum.request?.({ method: 'eth_chainId' }).catch(() => null);
     if (currentChainHex && parseInt(currentChainHex, 16) === monadTestnet.id) {
@@ -391,16 +434,28 @@ export class SessionKeyManager {
     if (!this.userAddress) {
       await this.connectWallet();
     }
-    await this.switchOrAddMonadChain();
-    const ethereum = (window as unknown as { ethereum: any }).ethereum;
+    const provider = this.getActiveEthereumProvider();
+    if (!provider) {
+      throw new Error('Provider wallet tidak aktif. Silakan hubungkan kembali lewat Google atau Wallet Web3.');
+    }
+    await this.switchOrAddMonadChain().catch(() => false);
     return createWalletClient({
       account: this.userAddress!,
       chain: monadTestnet,
-      transport: custom(ethereum),
+      transport: custom(provider),
     });
   }
 
-  // --- SESSION KEY GAS TOP-UP & SWEEP (Monad explicit gas: 21000n) ---
+  // --- MAIN WALLET & SESSION KEY GAS TOP-UP / SWEEP (Monad explicit gas: 21000n) ---
+
+  public async getMainWalletBalance(addr?: Address): Promise<{ wei: bigint; mon: string }> {
+    const target = addr ?? this.getUserAddress();
+    if (!target) {
+      return { wei: 0n, mon: '0' };
+    }
+    const wei = await publicClient.getBalance({ address: target });
+    return { wei, mon: formatEther(wei) };
+  }
 
   public async getSessionBalance(): Promise<{ wei: bigint; mon: string }> {
     if (!this.sessionAccount) {

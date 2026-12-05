@@ -12,6 +12,7 @@ import { LobbyLandingView, GuestRoomInfo } from './components/LobbyLandingView';
 import { CreateArenaModal, ArenaConfig } from './components/CreateArenaModal';
 import { HostArenaView } from './components/HostArenaView';
 import { CameraQrScannerModal } from './components/CameraQrScannerModal';
+import { FaucetModal } from './components/FaucetModal';
 import { formatEther, type Address } from 'viem';
 import {
   CombatAttack,
@@ -34,7 +35,20 @@ import {
   findBestPlacement,
 } from './engine/bitwise';
 import { sounds } from './engine/audio';
-import { sessionEngine, countBoardBits, AttackTypeCode, type AttackTypeValue } from './engine/sessionKey';
+import {
+  sessionEngine,
+  countBoardBits,
+  AttackTypeCode,
+  type AttackTypeValue,
+  type WalletAuthMethod,
+} from './engine/sessionKey';
+import {
+  claimMonadTestnetFaucet,
+  isMonadTestnetActive,
+  FAUCET_LOW_BALANCE_THRESHOLD_MON,
+  type FaucetClaimResult,
+} from './engine/faucet';
+import { useMonadianAuth } from './providers/AuthBridgeProvider';
 import { Pause, Music } from 'lucide-react';
 import { useLanguage } from './locales/LanguageContext';
 
@@ -195,17 +209,66 @@ export function App() {
   const lastToxicCountRef = useRef<number>(0);
   const lastFrostActiveRef = useRef<boolean>(false);
 
+  // Dual-Auth (Privy Google Embedded Wallet + Classic Web3 Wallet) & Hybrid Faucet State
+  const {
+    isPrivyConfigured,
+    isGoogleAuthenticating,
+    googleEmail,
+    googleWalletAddress,
+    loginWithGoogle,
+    logoutGoogle,
+    exportGoogleWallet,
+  } = useMonadianAuth();
+  const [authMethod, setAuthMethod] = useState<WalletAuthMethod | null>(() =>
+    sessionEngine.getAuthMethod()
+  );
+  const [mainBalanceMon, setMainBalanceMon] = useState<string>('0');
+  const [hasLoadedMainBalance, setHasLoadedMainBalance] = useState<boolean>(false);
+  const [isFaucetModalOpen, setIsFaucetModalOpen] = useState<boolean>(false);
+  const [isClaimingFaucet, setIsClaimingFaucet] = useState<boolean>(false);
+  const [faucetResult, setFaucetResult] = useState<FaucetClaimResult | null>(null);
+  const isTestnetFaucetAvailable = isMonadTestnetActive();
+  const isFaucetEligible =
+    isTestnetFaucetAvailable &&
+    Boolean(userAddress) &&
+    hasLoadedMainBalance &&
+    Number(mainBalanceMon) < FAUCET_LOW_BALANCE_THRESHOLD_MON;
+
   const refreshOnChainBalances = useCallback(async (addrOverride?: string | null) => {
     const targetAddr = (addrOverride ?? userAddress) as Address | null;
     try {
-      const [sessBal, claimWei] = await Promise.all([
+      const [sessBal, claimWei, mainBal] = await Promise.all([
         sessionEngine.getSessionBalance().catch(() => ({ wei: 0n, mon: '0' })),
         targetAddr ? sessionEngine.getClaimableBalance(targetAddr).catch(() => 0n) : Promise.resolve(0n),
+        targetAddr
+          ? sessionEngine.getMainWalletBalance(targetAddr).catch(() => ({ wei: 0n, mon: '0' }))
+          : Promise.resolve({ wei: 0n, mon: '0' }),
       ]);
       setSessionBalanceMon(sessBal.mon);
       setClaimableMon(formatEther(claimWei));
+      setMainBalanceMon(mainBal.mon);
+      if (targetAddr) {
+        setHasLoadedMainBalance(true);
+      }
     } catch {}
   }, [userAddress]);
+
+  // Sinkronkan Google Embedded Wallet (Privy) secara otomatis saat user selesai login Google
+  useEffect(() => {
+    if (!googleWalletAddress) return;
+    setUserAddress(googleWalletAddress);
+    setAuthMethod('google');
+    setIsLiveTestnet(true);
+    setHasLoadedMainBalance(false);
+    refreshOnChainBalances(googleWalletAddress);
+    setTxNotice(
+      language === 'id'
+        ? `🔵 Masuk via Google! Wallet Monad siap: ${googleWalletAddress.slice(0, 6)}...${googleWalletAddress.slice(-4)}`
+        : `🔵 Signed in with Google! Monad Wallet ready: ${googleWalletAddress.slice(0, 6)}...${googleWalletAddress.slice(-4)}`
+    );
+    const t = setTimeout(() => setTxNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [googleWalletAddress, language, refreshOnChainBalances]);
 
   useEffect(() => {
     refreshOnChainBalances();
@@ -604,7 +667,10 @@ export function App() {
     try {
       const account = await sessionEngine.connectWallet();
       setUserAddress(account);
+      setAuthMethod('wallet');
       setIsLiveTestnet(true);
+      setHasLoadedMainBalance(false);
+      refreshOnChainBalances(account);
       sounds.playPickup();
       setTxNotice(
         language === 'id'
@@ -617,24 +683,107 @@ export function App() {
       setTxNotice(
         language === 'id'
           ? (e.message?.includes('tidak terdeteksi')
-              ? '🦊 Pasang MetaMask / Rabby untuk mode on-chain'
+              ? '🦊 Pasang MetaMask / Rabby atau gunakan Masuk dengan Google!'
               : 'Koneksi wallet dibatalkan')
           : (e.message || 'Wallet connection cancelled')
       );
-      setTimeout(() => setTxNotice(null), 3000);
+      setTimeout(() => setTxNotice(null), 3500);
     } finally {
       setIsConnectingWallet(false);
     }
   };
 
+  const handleLoginWithGoogle = async () => {
+    sounds.playPickup();
+    const res = await loginWithGoogle();
+    if (!res.ok) {
+      if (res.reason === 'NOT_CONFIGURED') {
+        setTxNotice(
+          language === 'id'
+            ? '⚙️ Login Google siap aktif setelah VITE_PRIVY_APP_ID dipasang di Vercel (gratis di dashboard.privy.io).'
+            : '⚙️ Google Login activates once VITE_PRIVY_APP_ID is set in Vercel (free at dashboard.privy.io).'
+        );
+      } else if (res.reason === 'NOT_READY') {
+        setTxNotice(
+          language === 'id'
+            ? '⏳ Menyiapkan layanan Login Google... coba klik lagi sebentar.'
+            : '⏳ Initializing Google Login... please click again in a moment.'
+        );
+      } else {
+        setTxNotice(`⚠️ ${res.message || (language === 'id' ? 'Login Google dibatalkan' : 'Google login cancelled')}`);
+      }
+      setTimeout(() => setTxNotice(null), 5000);
+    }
+  };
+
+  const handleExportGoogleWallet = async () => {
+    sounds.playPickup();
+    const ok = await exportGoogleWallet();
+    if (!ok) {
+      setTxNotice(
+        language === 'id'
+          ? '⚠️ Backup key hanya tersedia saat login memakai akun Google.'
+          : '⚠️ Key export is only available when signed in with Google.'
+      );
+      setTimeout(() => setTxNotice(null), 3500);
+    }
+  };
+
+  const handleClaimFaucet = async () => {
+    if (!userAddress) {
+      setTxNotice(
+        language === 'id'
+          ? 'Hubungkan akun Google atau Wallet terlebih dahulu.'
+          : 'Connect Google or Web3 Wallet first.'
+      );
+      setTimeout(() => setTxNotice(null), 3000);
+      return;
+    }
+
+    setIsClaimingFaucet(true);
+    setFaucetResult(null);
+    sounds.playPickup();
+    try {
+      const result = await claimMonadTestnetFaucet(userAddress);
+      setFaucetResult(result);
+      if (result.ok) {
+        if (result.newBalanceMon) {
+          setMainBalanceMon(result.newBalanceMon);
+          setHasLoadedMainBalance(true);
+        }
+        await refreshOnChainBalances(userAddress);
+        sounds.playPickup();
+        setTxNotice(language === 'id' ? result.messageId : result.messageEn);
+        setTimeout(() => setTxNotice(null), 5500);
+      } else {
+        setTxNotice(language === 'id' ? result.messageId : result.messageEn);
+        setTimeout(() => setTxNotice(null), 5000);
+        if (result.shouldOpenFallback) {
+          setIsFaucetModalOpen(true);
+        }
+      }
+    } finally {
+      setIsClaimingFaucet(false);
+    }
+  };
+
   const handleDisconnectWallet = () => {
+    const wasGoogle = authMethod === 'google' || sessionEngine.getAuthMethod() === 'google';
     sessionEngine.disconnect();
+    if (wasGoogle) {
+      logoutGoogle().catch(() => {});
+    }
     setUserAddress(null);
+    setAuthMethod(null);
     setSessionAddress(null);
     setActiveRoundId(null);
     setIsLiveTestnet(false);
+    setMainBalanceMon('0');
+    setHasLoadedMainBalance(false);
+    setFaucetResult(null);
+    setIsFaucetModalOpen(false);
     sounds.playDrop();
-    setTxNotice(language === 'id' ? 'Wallet & Session Key terputus' : 'Wallet & Session Key disconnected');
+    setTxNotice(language === 'id' ? 'Akun & Session Key terputus' : 'Account & Session Key disconnected');
     setTimeout(() => setTxNotice(null), 2000);
   };
 
@@ -1875,9 +2024,21 @@ export function App() {
               sessionAddress={sessionAddress}
               guestRoomInfo={guestRoomInfo}
               userAddress={userAddress}
+              authMethod={authMethod}
+              googleEmail={googleEmail}
+              isPrivyConfigured={isPrivyConfigured}
+              isGoogleAuthenticating={isGoogleAuthenticating}
+              onLoginWithGoogle={handleLoginWithGoogle}
+              onExportGoogleWallet={handleExportGoogleWallet}
               isConnectingWallet={isConnectingWallet}
               onConnectWallet={handleConnectWallet}
               onDisconnectWallet={handleDisconnectWallet}
+              mainBalanceMon={mainBalanceMon}
+              isTestnetFaucetAvailable={isTestnetFaucetAvailable}
+              isFaucetEligible={isFaucetEligible}
+              isClaimingFaucet={isClaimingFaucet}
+              onClaimFaucet={handleClaimFaucet}
+              onOpenFaucetModal={() => setIsFaucetModalOpen(true)}
               claimableMon={claimableMon}
               isClaimingVault={isClaimingVault}
               onClaimVaultBalance={handleClaimVaultBalance}
@@ -2327,6 +2488,18 @@ export function App() {
         isOpen={isCameraScannerOpen}
         onClose={() => setIsCameraScannerOpen(false)}
         onScanSuccess={handleScanQrSuccess}
+      />
+
+      {/* Hybrid Monad Testnet Faucet Modal (Auto-Claim + 4 Official Backup Faucets) */}
+      <FaucetModal
+        isOpen={isFaucetModalOpen}
+        onClose={() => setIsFaucetModalOpen(false)}
+        userAddress={userAddress}
+        mainBalanceMon={mainBalanceMon}
+        isClaiming={isClaimingFaucet}
+        lastResult={faucetResult}
+        onClaimAuto={handleClaimFaucet}
+        onRefreshBalance={() => refreshOnChainBalances(userAddress)}
       />
     </div>
   );
