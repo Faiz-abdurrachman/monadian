@@ -153,36 +153,104 @@ function applyClears(board) {
   return { clearedBoard: board & ~clearMask, clears };
 }
 
+function evalBoardState(board, totalClears) {
+  let occupied = 0;
+  let transitions = 0;
+  let nearFullBonus = 0;
+  for (let r = 0; r < 8; r++) {
+    const row = Number((board >> BigInt(r * 8)) & ROW_MASK);
+    const bits = popcount8(BigInt(row));
+    occupied += bits;
+    if (bits >= 6) nearFullBonus += bits * 30;
+    let prev = 1;
+    for (let c = 0; c < 8; c++) {
+      const cur = (row >> c) & 1;
+      if (cur !== prev) transitions++;
+      prev = cur;
+    }
+    if (prev === 0) transitions++;
+  }
+  for (let c = 0; c < 8; c++) {
+    let bits = 0;
+    let prev = 1;
+    for (let r = 0; r < 8; r++) {
+      const cur = Number((board >> BigInt(r * 8 + c)) & 1n);
+      bits += cur;
+      if (cur !== prev) transitions++;
+      prev = cur;
+    }
+    if (prev === 0) transitions++;
+    if (bits >= 6) nearFullBonus += bits * 30;
+  }
+  // Reward open 3x3 pockets so SQR_3X3 and large L/T pieces never choke the board
+  let open3x3 = 0;
+  const sqr3 = PIECES[10].base;
+  for (let y = 0; y <= 5; y++) {
+    for (let x = 0; x <= 5; x++) {
+      if ((board & (sqr3 << BigInt(y * 8 + x))) === 0n) open3x3++;
+    }
+  }
+  return totalClears * 5000 + open3x3 * 220 + nearFullBonus - occupied * 55 - transitions * 32;
+}
+
+function topMovesForPiece(board, pieceId, limit) {
+  const p = PIECES[pieceId];
+  const cands = [];
+  for (let y = 0; y <= 8 - p.h; y++) {
+    for (let x = 0; x <= 8 - p.w; x++) {
+      const mask = getMaskAt(pieceId, x, y);
+      if ((board & mask) !== 0n) continue;
+      const { clearedBoard, clears } = applyClears(board | mask);
+      cands.push({ x, y, mask, clearedBoard, clears, quick: evalBoardState(clearedBoard, clears) });
+    }
+  }
+  cands.sort((a, b) => b.quick - a.quick);
+  return cands.slice(0, limit);
+}
+
 function findBestMove(effectiveBoard, hand) {
-  let best = null;
-  let bestScore = -1e9;
-
+  const remaining = [];
   for (let slot = 0; slot < 3; slot++) {
-    if (hand.used[slot]) continue;
-    const p = PIECES[hand.pieces[slot]];
-    for (let y = 0; y <= 8 - p.h; y++) {
-      for (let x = 0; x <= 8 - p.w; x++) {
-        const mask = getMaskAt(hand.pieces[slot], x, y);
-        if ((effectiveBoard & mask) !== 0n) continue;
+    if (!hand.used[slot]) remaining.push(slot);
+  }
+  if (remaining.length === 0) return null;
 
-        const { clearedBoard, clears } = applyClears(effectiveBoard | mask);
-        let occupiedCount = 0;
-        let densityScore = 0;
-        for (let r = 0; r < 8; r++) {
-          const bits = popcount8((clearedBoard >> BigInt(r * 8)) & ROW_MASK);
-          occupiedCount += bits;
-          densityScore += bits * bits * 8;
-        }
-        // Prefer clearing lines strongly, keeping board low-occupancy, and packing rows tightly
-        const score = clears * 20000 - occupiedCount * 60 + densityScore - y * 10;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { slot, x, y, mask };
-        }
+  let bestMove = null;
+  let bestScore = -1e12;
+
+  function search(board, slotsLeft, accClears, firstMove) {
+    if (slotsLeft.length === 0) {
+      const sc = evalBoardState(board, accClears) + 100000; // huge survival bonus for finishing full hand
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestMove = firstMove;
+      }
+      return;
+    }
+    const beamWidth = slotsLeft.length === 3 ? 6 : slotsLeft.length === 2 ? 6 : 8;
+    let expandedAny = false;
+    for (let i = 0; i < slotsLeft.length; i++) {
+      const slot = slotsLeft[i];
+      const nextSlots = slotsLeft.filter((_, idx) => idx !== i);
+      const cands = topMovesForPiece(board, hand.pieces[slot], beamWidth);
+      for (const c of cands) {
+        expandedAny = true;
+        const fm = firstMove || { slot, x: c.x, y: c.y, mask: c.mask };
+        search(c.clearedBoard, nextSlots, accClears + c.clears, fm);
+      }
+    }
+    // Partial survival fallback if remaining pieces cannot all fit
+    if (!expandedAny && firstMove) {
+      const sc = evalBoardState(board, accClears) - slotsLeft.length * 25000;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestMove = firstMove;
       }
     }
   }
-  return best;
+
+  search(effectiveBoard, remaining, 0, null);
+  return bestMove;
 }
 
 function findReachableSabotageTarget(victimBoard, victimInbox, victimHand) {

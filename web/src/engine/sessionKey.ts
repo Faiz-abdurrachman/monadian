@@ -34,6 +34,7 @@ const NATIVE_TRANSFER_GAS = 21000n;
 export const publicClient = createPublicClient({
   chain: monadTestnet,
   transport: http(),
+  pollingInterval: 400,
 });
 
 export interface SessionKeyState {
