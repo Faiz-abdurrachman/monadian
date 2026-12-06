@@ -1,5 +1,5 @@
 import React from 'react';
-import { Zap, Flame, Volume2, VolumeX, ShieldAlert } from 'lucide-react';
+import { Zap, Flame, Volume2, VolumeX, ShieldAlert, Timer } from 'lucide-react';
 import { useLanguage } from '../locales/LanguageContext';
 
 interface HUDProps {
@@ -64,13 +64,14 @@ export const HUD: React.FC<HUDProps> = ({
 
         {/* 60s Round Timer */}
         <div
-          className={`px-2.5 py-0.5 rounded-full font-comfortaa font-bold text-xs tracking-tight border transition-all ${
+          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-comfortaa font-bold text-xs tracking-tight border transition-all ${
             timeLeft <= 10
               ? 'bg-rose-100 border-[#FF4D6D] text-[#FF4D6D] animate-pulse font-black'
               : 'bg-pink-50/70 border-pink-200/60 text-[#2F121A]'
           }`}
         >
-          ⏳ {timeLeft}s
+          <Timer className="w-3 h-3 flex-shrink-0" />
+          <span>{timeLeft}s</span>
         </div>
       </div>
 

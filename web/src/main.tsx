@@ -4,6 +4,7 @@ import App from './App';
 import './index.css';
 import { LanguageProvider } from './locales/LanguageContext';
 import { AuthBridgeProvider } from './providers/AuthBridgeProvider';
+import { MonadianLogoMark } from './components/MonadianLogo';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -32,9 +33,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
     if (this.state.hasError) {
       return (
         <div className="w-full h-full min-h-screen bg-[#FFF8F7] text-[#2F121A] flex flex-col items-center justify-center p-6 text-center font-quicksand">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#FF758F] to-[#FF4D6D] flex items-center justify-center font-black text-3xl shadow-md mb-4 text-white">
-            🌸
-          </div>
+          <MonadianLogoMark size={64} className="mb-4" />
           <h1 className="font-comfortaa font-bold text-xl text-[#2F121A] tracking-wider mb-2 uppercase">
             MONADIAN
           </h1>

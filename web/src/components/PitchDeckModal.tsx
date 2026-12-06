@@ -166,7 +166,7 @@ export const PitchDeckModal: React.FC<PitchDeckModalProps> = ({ isOpen, onClose 
           {/* Highlight Punchline Banner */}
           {slide.highlight && (
             <div className="py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-100/80 via-rose-50 to-pink-50 border-l-4 border-[#FF4D6D] text-xs sm:text-sm font-bold text-[#2F121A] shadow-xs">
-              🌸 {slide.highlight}
+              {slide.highlight}
             </div>
           )}
         </div>

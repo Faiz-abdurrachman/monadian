@@ -4,6 +4,7 @@ import { sounds } from '../engine/audio';
 import { AlertCircle } from 'lucide-react';
 import { useLanguage } from '../locales/LanguageContext';
 import { CANDY_THEMES, getPieceThemeIndex } from './Board3D';
+import { ToxicCubeIcon } from './MonadianIcons';
 
 interface HandTrayProps {
   pieces: number[];
@@ -122,7 +123,8 @@ export const HandTray: React.FC<HandTrayProps> = ({
                 data-toxic-badge="true"
                 className="absolute top-1 bg-gradient-to-r from-fuchsia-600 to-rose-600 text-white text-[7.5px] font-comfortaa font-extrabold px-1.5 py-0.5 rounded-full shadow-md tracking-wider flex items-center gap-0.5 z-10 border border-white"
               >
-                <span>☠️ TOXIC</span>
+                <ToxicCubeIcon className="w-2.5 h-2.5" />
+                <span>TOXIC</span>
               </div>
             )}
 
