@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
-  Play,
+  Swords,
   ArrowRight,
   LogOut,
   Copy,
@@ -559,10 +559,10 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
 
             {/* RIGHT COLUMN (5 cols): Clean Clay Arcade Action Hub */}
             <div className="lg:col-span-5 w-full max-w-[400px] mx-auto flex flex-col items-center gap-3">
-              {/* Best Score Trophy Pill (Custom Duotone SVG Icon) */}
-              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white border border-[#FBCFE0] shadow-xs">
+              {/* Best Score Trophy Pill (Honey-Gold Clay Medal) */}
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-b from-[#FFFDF2] to-[#FEF3C7] border border-[#FDE047] shadow-[0_4px_14px_rgba(245,158,11,0.18),inset_0_1px_0_rgba(255,255,255,0.95)]">
                 <TrophyBadgeIcon className="w-4 h-4" />
-                <span className="text-[11px] font-comfortaa font-extrabold tracking-wider text-[#885167] uppercase">
+                <span className="text-[11px] font-comfortaa font-extrabold tracking-wider text-[#92400E] uppercase">
                   BEST
                 </span>
                 <span className="text-sm font-comfortaa font-black text-[#D81B60] ml-0.5">
@@ -934,10 +934,10 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                 <button
                   type="button"
                   onClick={handleStartArena}
-                  className="shine-sweep w-full h-16 sm:h-[70px] rounded-[24px] bg-gradient-to-r from-[#FF5577] via-[#FF3B66] to-[#E11D48] text-white border-b-[5px] border-[#A81136] shadow-[0_12px_26px_rgba(225,29,72,0.32)] hover:brightness-105 hover:-translate-y-0.5 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-between px-4 sm:px-5 cursor-pointer group"
+                  className="shine-sweep w-full h-16 sm:h-[72px] rounded-[26px] bg-gradient-to-r from-[#FF5577] via-[#FF3B66] to-[#E11D48] text-white border-b-[5px] border-[#A81136] shadow-[0_14px_28px_rgba(225,29,72,0.34),inset_0_1.5px_0_rgba(255,255,255,0.35)] hover:brightness-105 hover:-translate-y-0.5 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-between px-4 sm:px-5 cursor-pointer group"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center flex-shrink-0">
-                    <Play className="w-5 h-5 text-white fill-white ml-0.5" />
+                  <div className="w-11 h-11 rounded-2xl bg-white/22 border border-white/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.4)] flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                    <Swords className="w-5 h-5 text-white stroke-[2.4]" />
                   </div>
                   <div className="flex-1 text-left px-3.5 leading-tight min-w-0">
                     <span className="block font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase text-white">
@@ -955,10 +955,10 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                 <button
                   type="button"
                   onClick={handleStartClassic}
-                  className="shine-sweep w-full h-16 sm:h-[68px] rounded-[24px] bg-gradient-to-r from-[#F9A8D4] via-[#F472B6] to-[#DB2777] text-white border-b-[5px] border-[#9D174D] shadow-[0_10px_24px_rgba(219,39,119,0.28)] hover:brightness-105 hover:-translate-y-0.5 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-between px-4 sm:px-5 cursor-pointer group"
+                  className="shine-sweep w-full h-16 sm:h-[68px] rounded-[26px] bg-gradient-to-r from-[#F9A8D4] via-[#F472B6] to-[#DB2777] text-white border-b-[5px] border-[#9D174D] shadow-[0_12px_24px_rgba(219,39,119,0.28),inset_0_1.5px_0_rgba(255,255,255,0.35)] hover:brightness-105 hover:-translate-y-0.5 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-between px-4 sm:px-5 cursor-pointer group"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-white/25 border border-white/30 flex items-center justify-center flex-shrink-0">
-                    <Play className="w-5 h-5 text-white fill-white ml-0.5" />
+                  <div className="w-11 h-11 rounded-2xl bg-white/24 border border-white/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.4)] flex items-center justify-center flex-shrink-0 group-hover:rotate-12 transition-transform">
+                    <BlossomPetalIcon className="w-5 h-5 text-white" />
                   </div>
                   <div className="flex-1 text-left px-3.5 leading-tight min-w-0">
                     <span className="block font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase text-white">

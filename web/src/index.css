@@ -75,22 +75,32 @@
 
 /* Tactile Clay Card Surface (Light) */
 .clay-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 248, 250, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 246, 250, 0.95) 100%);
   border: 1.5px solid #FBCFE0;
   box-shadow:
-    0 14px 36px rgba(36, 16, 34, 0.06),
-    0 3px 0 rgba(250, 206, 222, 0.75),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
+    0 16px 38px rgba(36, 16, 34, 0.07),
+    0 4px 0 rgba(250, 200, 218, 0.78),
+    inset 0 2px 0 rgba(255, 255, 255, 1);
+}
+
+/* Plush Handheld Console Frame for Desktop & Mobile Gameplay */
+.clay-console-shell {
+  background: linear-gradient(180deg, rgba(255, 244, 248, 0.96) 0%, rgba(255, 232, 241, 0.95) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 24px 60px rgba(219, 39, 119, 0.16),
+    0 8px 0 rgba(251, 207, 224, 0.85),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95);
 }
 
 /* High-Contrast Velvet-Berry Showcase Surface */
 .clay-card-velvet {
-  background: radial-gradient(circle at 20% 0%, #301129 0%, #1B0917 60%, #140712 100%);
-  border: 1.5px solid rgba(255, 130, 170, 0.28);
+  background: radial-gradient(circle at 20% 0%, #34132D 0%, #1B0917 60%, #140712 100%);
+  border: 1.5px solid rgba(255, 130, 170, 0.32);
   box-shadow:
-    0 20px 48px rgba(36, 10, 28, 0.22),
-    0 4px 0 rgba(48, 15, 39, 0.8),
-    inset 0 1px 0 rgba(255, 195, 220, 0.22);
+    0 20px 48px rgba(36, 10, 28, 0.24),
+    0 4px 0 rgba(48, 15, 39, 0.85),
+    inset 0 1.5px 0 rgba(255, 195, 220, 0.24);
 }
 
 /* Glossy angled light sweep on primary 3D buttons & ready weapons */
@@ -108,7 +118,7 @@
   background: linear-gradient(
     115deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.34) 50%,
+    rgba(255, 255, 255, 0.36) 50%,
     transparent 100%
   );
   transform: skewX(-18deg);
@@ -128,6 +138,15 @@
 }
 .candy-hover:active {
   transform: translateY(1px) scale(0.985);
+}
+
+@keyframes bounceShort {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-bounce-short {
+  animation: bounceShort 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
 }
 
 /* Keyframes */

@@ -137,12 +137,19 @@ export const InteractiveMiniBlast: React.FC = () => {
         aria-hidden="true"
       />
 
-      {/* Clean Header (Zero Eyebrow Pill) */}
+      {/* Clean Header with Cute Candy Arcade Indicator Dots */}
       <div className="relative z-10 flex items-start justify-between gap-3 mb-4">
         <div className="text-left">
-          <h3 className="font-fredoka font-bold text-xl sm:text-2xl text-white leading-tight">
-            {language === 'id' ? 'Mini-Blast 4×4' : '4×4 Mini-Blast'}
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-fredoka font-bold text-xl sm:text-2xl text-white leading-tight">
+              {language === 'id' ? 'Mini-Blast 4×4' : '4×4 Mini-Blast'}
+            </h3>
+            <span className="inline-flex items-center gap-1" aria-hidden="true">
+              <span className="w-2 h-2 rounded-full bg-[#FF5C8A] shadow-[0_0_8px_#FF5C8A]" />
+              <span className="w-2 h-2 rounded-full bg-[#FBBF24] shadow-[0_0_8px_#FBBF24]" />
+              <span className="w-2 h-2 rounded-full bg-[#2DD4BF] shadow-[0_0_8px_#2DD4BF]" />
+            </span>
+          </div>
           <p className="text-xs text-pink-100/75 mt-1">
             {language === 'id'
               ? 'Ketuk petak berkedip untuk meledakkan baris dan kolom sekaligus.'
@@ -207,7 +214,7 @@ export const InteractiveMiniBlast: React.FC = () => {
                     style={isClearing ? { animation: 'blastShatter 0.38s ease-out forwards' } : undefined}
                   >
                     {val > 0 && (
-                      <span className="w-2 h-2 rounded-full bg-white/85 absolute top-1.5 right-2 pointer-events-none" />
+                      <span className="w-2 h-1.5 rounded-full bg-white/85 absolute top-1.5 right-2 -rotate-12 pointer-events-none" />
                     )}
                     {highlightHint && (
                       <span className="text-[10px] font-comfortaa font-black text-amber-200 tracking-tight">
@@ -223,7 +230,7 @@ export const InteractiveMiniBlast: React.FC = () => {
           {toastText && (
             <div
               key={`${miniScore}-${blasts}`}
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#FF4D6D] to-[#F59E0B] text-white font-comfortaa font-black text-xs whitespace-nowrap shadow-[0_8px_24px_rgba(255,77,109,0.55)] border border-white/40 pointer-events-none z-30 animate-pop-score"
+              className="absolute left-1/2 -top-3 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#FF4D6D] to-[#F59E0B] text-white font-comfortaa font-black text-xs whitespace-nowrap shadow-[0_8px_24px_rgba(255,77,109,0.55)] border-2 border-white/80 pointer-events-none z-40 animate-pop-score"
             >
               {toastText}
             </div>
@@ -527,9 +534,10 @@ export const PodiumAndTrustBento: React.FC<{ onOpenPitchDeck?: () => void }> = (
                 {bar.pct > 0 ? `${bar.pct}%` : '—'}
               </span>
               <div
-                className={`w-full ${bar.height} rounded-t-[18px] rounded-b-[10px] bg-gradient-to-b ${bar.color} shadow-sm flex flex-col items-center justify-center transition-all duration-300 border-b-4 border-black/15`}
+                className={`relative overflow-hidden w-full ${bar.height} rounded-t-[20px] rounded-b-[10px] bg-gradient-to-b ${bar.color} shadow-[0_8px_18px_rgba(36,16,34,0.12)] flex flex-col items-center justify-center transition-all duration-300 border-b-4 border-black/15`}
               >
-                <span className="font-fredoka font-bold text-lg">{bar.rank}</span>
+                <div className="absolute inset-x-2 top-1.5 h-2 rounded-full bg-white/35 pointer-events-none" />
+                <span className="font-fredoka font-bold text-lg relative z-10">{bar.rank}</span>
               </div>
             </div>
           ))}
@@ -582,9 +590,9 @@ export const PodiumAndTrustBento: React.FC<{ onOpenPitchDeck?: () => void }> = (
             ].map((step) => (
               <div
                 key={step.num}
-                className="flex items-start gap-3 p-2.5 rounded-2xl bg-white border border-[#FBCFE0]"
+                className="flex items-start gap-3 p-2.5 rounded-2xl bg-white border border-[#FBCFE0] shadow-[0_2px_0_rgba(251,207,224,0.55)]"
               >
-                <span className="w-8 h-8 rounded-xl bg-[#241022] text-white font-fredoka font-bold text-sm flex items-center justify-center flex-shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#3A1836] to-[#241022] text-white font-fredoka font-bold text-sm flex items-center justify-center flex-shrink-0 shadow-xs">
                   {step.num}
                 </span>
                 <div className="min-w-0">
@@ -603,9 +611,9 @@ export const PodiumAndTrustBento: React.FC<{ onOpenPitchDeck?: () => void }> = (
         <div className="mt-4 pt-3 border-t border-pink-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
-              { label: 'Game v2', addr: CONTRACT_ADDRESSES.game },
-              { label: 'Combat v2', addr: CONTRACT_ADDRESSES.combat },
-              { label: 'Vault v2', addr: CONTRACT_ADDRESSES.vault },
+              { label: 'Game v3', addr: CONTRACT_ADDRESSES.game },
+              { label: 'Combat v3', addr: CONTRACT_ADDRESSES.combat },
+              { label: 'Vault v3', addr: CONTRACT_ADDRESSES.vault },
             ].map((c) => (
               <a
                 key={c.label}

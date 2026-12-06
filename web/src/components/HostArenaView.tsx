@@ -176,8 +176,19 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
             {/* LEFT COLUMN: Crisp Scannable QR Ticket Card */}
             <section
               data-host-qr-card
-              className="lg:col-span-5 bg-white rounded-[28px] border border-[#F3DCE5] shadow-[0_14px_34px_rgba(36,16,34,0.06)] p-5 sm:p-6 flex flex-col items-center text-center"
+              className="lg:col-span-5 relative mt-3 lg:mt-0"
             >
+              {/* Subtle Peeking Bunny Ears Crest */}
+              <div className="absolute -top-5 left-0 right-0 flex items-center justify-center gap-6 pointer-events-none z-0">
+                <div className="w-8 h-10 rounded-t-full bg-white border-2 border-[#FF8DA1] flex items-center justify-center pt-2 animate-ear-left origin-bottom">
+                  <div className="w-3.5 h-5.5 rounded-t-full bg-[#FF8DA1]/65" />
+                </div>
+                <div className="w-8 h-10 rounded-t-full bg-white border-2 border-[#FF8DA1] flex items-center justify-center pt-2 animate-ear-right origin-bottom">
+                  <div className="w-3.5 h-5.5 rounded-t-full bg-[#FF8DA1]/65" />
+                </div>
+              </div>
+
+              <div className="clay-card relative z-10 rounded-[28px] p-5 sm:p-6 flex flex-col items-center text-center ring-2 ring-white/80">
               <div className="w-full flex items-center justify-between gap-2 mb-4">
                 <span className="font-mono text-xs font-bold text-[#6D4759] bg-[#FFF7F9] border border-[#F3DCE5] px-2.5 py-1 rounded-full">
                   Room #{config.roomCode}
@@ -207,8 +218,8 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
               </div>
 
               {/* High-Contrast QR Frame */}
-              <div className="p-3.5 rounded-[24px] bg-[#FFF8FA] border border-[#F3DCE5] mb-4">
-                <div className="p-2 bg-white rounded-[16px] shadow-[0_2px_10px_rgba(36,16,34,0.05)]">
+              <div className="p-3.5 rounded-[24px] bg-gradient-to-b from-[#FFF8FA] to-[#FFF0F5] border border-[#F3DCE5] shadow-[inset_0_2px_6px_rgba(225,29,72,0.06)] mb-4">
+                <div className="p-2.5 bg-white rounded-[18px] shadow-[0_4px_14px_rgba(36,16,34,0.06)]">
                   <canvas
                     ref={canvasRef}
                     className="rounded-lg block w-[196px] h-[196px] sm:w-[216px] sm:h-[216px]"
@@ -259,12 +270,13 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
                   )}
                 </div>
               </div>
+              </div>
             </section>
 
             {/* RIGHT COLUMN: Arena Overview, Players Roster & Controls */}
             <section className="lg:col-span-7 flex flex-col gap-4">
               {/* Arena Title + Clean 3-Stat Grid */}
-              <div className="bg-white rounded-[28px] border border-[#F3DCE5] shadow-[0_14px_34px_rgba(36,16,34,0.06)] p-5 sm:p-6">
+              <div className="clay-card rounded-[28px] p-5 sm:p-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h1 className="font-fredoka font-bold text-2xl sm:text-[28px] text-[#241022] leading-tight">

@@ -32,8 +32,8 @@ export const HandTray: React.FC<HandTrayProps> = ({
   const { language } = useLanguage();
 
   return (
-    // Section - Bottom Kawaii Block Spawner Dock (Unified Sakura Kinetic Clay)
-    <div className="clay-card w-full max-w-[390px] mx-auto px-3 py-2.5 rounded-[32px] sm:rounded-[36px] flex justify-between items-center gap-2.5 sm:gap-3 select-none relative z-20">
+    // Section - Bottom Kawaii Block Spawner Dock (Plush Sakura Kinetic Clay)
+    <div className="clay-card w-full max-w-[396px] mx-auto px-3 py-2.5 rounded-[32px] sm:rounded-[36px] flex justify-between items-center gap-2.5 sm:gap-3 select-none relative z-20 ring-2 ring-white/80">
       {pieces.map((pieceId, slot) => {
         const piece = PIECES[pieceId];
         const isUsed = used[slot];
@@ -50,10 +50,10 @@ export const HandTray: React.FC<HandTrayProps> = ({
           return (
             <div
               key={slot}
-              className="flex-1 h-[80px] sm:h-[88px] rounded-[22px] sm:rounded-[24px] border border-dashed border-[#FBCFE8]/60 bg-[#FFF5F8]/50 flex flex-col items-center justify-center shadow-[inset_0_2px_4px_rgba(255,182,193,0.12)] pointer-events-none"
+              className="flex-1 h-[82px] sm:h-[90px] rounded-[22px] sm:rounded-[24px] border border-dashed border-[#FBCFE8]/75 bg-[#FFF6FA]/65 flex flex-col items-center justify-center shadow-[inset_0_2px_6px_rgba(255,160,185,0.16)] pointer-events-none"
             >
-              <div className="w-5 h-5 rounded-full border border-pink-200/50 flex items-center justify-center">
-                <div className="w-1.5 h-1.5 rounded-full bg-pink-300/40" />
+              <div className="w-6 h-6 rounded-full border border-pink-200/70 bg-white/60 flex items-center justify-center">
+                <div className="w-1.5 h-1.5 rounded-full bg-pink-300/60" />
               </div>
             </div>
           );
@@ -64,9 +64,9 @@ export const HandTray: React.FC<HandTrayProps> = ({
           return (
             <div
               key={slot}
-              className="flex-1 h-[80px] sm:h-[88px] rounded-[22px] sm:rounded-[24px] border-2 border-dashed border-[#FF758F]/60 bg-[#FFF0F3]/50 flex flex-col items-center justify-center shadow-[inset_0_2px_8px_rgba(255,117,143,0.22)] relative overflow-hidden transition-all pointer-events-none animate-pulse"
+              className="flex-1 h-[82px] sm:h-[90px] rounded-[22px] sm:rounded-[24px] border-2 border-dashed border-[#FF758F]/70 bg-[#FFF0F5]/75 flex flex-col items-center justify-center shadow-[inset_0_3px_10px_rgba(255,117,143,0.22)] relative overflow-hidden transition-all pointer-events-none"
             >
-              <div className="w-6 h-6 rounded-full border-2 border-dashed border-[#FF758F]/60 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-full border-2 border-dashed border-[#FF758F]/60 flex items-center justify-center">
                 <div className="w-2 h-2 rounded-full bg-[#FF4D6D] animate-ping" />
               </div>
             </div>
@@ -99,14 +99,14 @@ export const HandTray: React.FC<HandTrayProps> = ({
               sounds.playPickup();
               onSelectSlot(slot);
             }}
-            className={`flex-1 h-[80px] sm:h-[88px] rounded-[22px] sm:rounded-[24px] transition-all duration-200 flex flex-col items-center justify-center p-1.5 relative touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden ${
+            className={`flex-1 h-[82px] sm:h-[90px] rounded-[22px] sm:rounded-[24px] transition-all duration-200 flex flex-col items-center justify-center p-1.5 relative touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden group ${
               isLocked
                 ? 'opacity-40 grayscale-[60%] border border-dashed border-rose-300 bg-rose-50 cursor-not-allowed shadow-none'
                 : isToxic
-                ? 'bg-gradient-to-b from-fuchsia-50 via-rose-50 to-purple-100 border-2 border-fuchsia-500 shadow-[0_0_18px_rgba(217,70,239,0.42)] active:scale-95'
+                ? 'bg-gradient-to-b from-fuchsia-50 via-rose-50 to-purple-100 border-2 border-fuchsia-500 shadow-[0_4px_0_#A21CAF,0_8px_20px_rgba(217,70,239,0.34)] active:translate-y-0.5'
                 : isSelected
-                ? 'bg-[#FFF5F8] border-2 border-[#FF5C7A] shadow-[0_0_16px_rgba(255,92,122,0.35)] scale-102 active:scale-95'
-                : 'bg-[#FFF5F8] hover:bg-pink-50 border border-[#FEDCE6] shadow-[inset_0_2px_4px_rgba(255,182,193,0.18)] active:scale-95'
+                ? 'bg-gradient-to-b from-white to-[#FFF0F5] border-2 border-[#FF4D79] shadow-[0_4px_0_#FF9AB2,0_8px_18px_rgba(255,77,121,0.28)] -translate-y-0.5 active:translate-y-0'
+                : 'bg-gradient-to-b from-white to-[#FFF4F8] hover:to-[#FFEBF2] border border-[#FED4E2] shadow-[0_3px_0_#FBCFE0,inset_0_1.5px_0_rgba(255,255,255,0.95)] hover:-translate-y-0.5 active:translate-y-0.5'
             }`}
           >
             {/* Warning badge if piece cannot fit anywhere */}
@@ -130,8 +130,8 @@ export const HandTray: React.FC<HandTrayProps> = ({
 
             {/* Render 3D Bubble Gem Polyomino Layout */}
             <div
-              className={`grid ${cellGap} items-center justify-center m-auto transition-transform ${
-                isSelected ? 'scale-105' : ''
+              className={`grid ${cellGap} items-center justify-center m-auto transition-transform duration-200 ${
+                isSelected ? 'scale-108' : 'group-hover:scale-105'
               }`}
               style={{
                 gridTemplateColumns: `repeat(${piece.width}, minmax(0, 1fr))`,
@@ -147,14 +147,17 @@ export const HandTray: React.FC<HandTrayProps> = ({
                         ? isLocked
                           ? 'bg-zinc-400 border border-zinc-300'
                           : isToxic
-                          ? 'bg-gradient-to-b from-fuchsia-400 via-purple-600 to-rose-700 border-b border-r border-purple-900 shadow-[0_0_8px_rgba(192,38,211,0.65)]'
-                          : `${theme.bg} ${theme.glow} border-b border-r ${theme.borderBottom} shadow-xs`
+                          ? 'bg-gradient-to-b from-fuchsia-300 via-purple-600 to-rose-700 border-b-2 border-purple-900 shadow-[0_2px_8px_rgba(192,38,211,0.55)]'
+                          : `${theme.bg} ${theme.glow} border-b-2 ${theme.borderBottom}`
                         : 'opacity-0'
                     }`}
                   >
-                    {/* Top-right gloss highlight glint */}
+                    {/* Dual Glossy Specular Highlight */}
                     {val === 1 && !isLocked && (
-                      <div className="w-1 h-1 rounded-full bg-white/90 absolute top-0.5 right-0.5" />
+                      <>
+                        <div className="w-1.5 h-1 rounded-full bg-white/90 absolute top-0.5 right-0.5 -rotate-12" />
+                        <div className="w-1 h-1 rounded-full bg-white/35 absolute bottom-0.5 left-1" />
+                      </>
                     )}
                   </div>
                 ))

@@ -15,8 +15,10 @@ import { CameraQrScannerModal } from './components/CameraQrScannerModal';
 import { FaucetModal } from './components/FaucetModal';
 import { AmbientPlayStage } from './components/AmbientPlayStage';
 import { MonadianLogoMark } from './components/MonadianLogo';
+import { MonaBunnyMascot } from './components/MonaBunnyMascot';
 import {
   TrophyBadgeIcon,
+  PrizeCoinIcon,
   BlossomPetalIcon,
   KoSkullIcon,
   FrostShardIcon,
@@ -67,7 +69,7 @@ import {
   type FaucetClaimResult,
 } from './engine/faucet';
 import { useMonadianAuth } from './providers/AuthBridgeProvider';
-import { Pause, Music, Check, Loader2 } from 'lucide-react';
+import { Pause, Volume2, VolumeX, Timer, Crosshair, Check, Loader2 } from 'lucide-react';
 import { useLanguage } from './locales/LanguageContext';
 
 const INITIAL_OPPONENTS: OpponentState[] = Array.from({ length: 15 }, (_, i) => ({
@@ -456,12 +458,12 @@ export function App() {
       await refreshOnChainBalances();
       showNotice(
         language === 'id'
-          ? `⚡ Gas Session Key +0.25 MON siap (21k gas)! Tx: ${hash.slice(0, 10)}...`
-          : `⚡ Session Key funded +0.25 MON (21k gas)! Tx: ${hash.slice(0, 10)}...`,
+          ? `Gas Session Key +0.25 MON siap (21k gas) · Tx ${hash.slice(0, 10)}`
+          : `Session Key funded +0.25 MON (21k gas) · Tx ${hash.slice(0, 10)}`,
         4500
       );
     } catch (err: any) {
-      showNotice(`⚠️ ${err?.shortMessage || err?.message || 'Top-up gas dibatalkan'}`, 4000);
+      showNotice(`${err?.shortMessage || err?.message || 'Top-up gas dibatalkan'}`, 4000);
     } finally {
       fundingInFlightRef.current = false;
       setIsFundingSession(false);
@@ -491,8 +493,8 @@ export function App() {
         setIsFundingSession(true);
         showNotice(
           language === 'id'
-            ? '⚡ Mengisi otomatis +0.25 MON gas Session Key agar langkah PvP 0-popup (sisa bisa ditarik 100%)...'
-            : '⚡ Auto-funding +0.25 MON Session Key gas for 0-popup PvP moves (100% sweepable)...',
+            ? 'Mengisi otomatis +0.25 MON gas Session Key untuk gerak 0-popup (100% bisa ditarik kembali)...'
+            : 'Auto-funding +0.25 MON Session Key gas for 0-popup moves (100% sweepable)...',
           0
         );
         await sessionEngine.fundSessionKey('0.25');
@@ -516,12 +518,12 @@ export function App() {
       await refreshOnChainBalances();
       showNotice(
         language === 'id'
-          ? `↩ Sisa gas dikembalikan ke dompet utama! Tx: ${hash.slice(0, 10)}...`
-          : `↩ Leftover session gas swept to wallet! Tx: ${hash.slice(0, 10)}...`,
+          ? `Sisa gas dikembalikan ke dompet utama · Tx ${hash.slice(0, 10)}`
+          : `Leftover session gas swept to wallet · Tx ${hash.slice(0, 10)}`,
         4500
       );
     } catch (err: any) {
-      showNotice(`⚠️ ${err?.shortMessage || err?.message || 'Gagal menarik sisa gas'}`, 4000);
+      showNotice(`${err?.shortMessage || err?.message || 'Gagal menarik sisa gas'}`, 4000);
     } finally {
       setIsSweepingGas(false);
     }
@@ -551,12 +553,12 @@ export function App() {
 
       showNotice(
         language === 'id'
-          ? `✅ Ronde #${cancelledId.toString()} dibatalkan! Refund 100% MON siap diklaim di Lobi | Tx: ${hash.slice(0, 10)}...`
-          : `✅ Round #${cancelledId.toString()} cancelled! 100% MON refund ready to claim in Lobby | Tx: ${hash.slice(0, 10)}...`,
+          ? `Ronde #${cancelledId.toString()} dibatalkan · Refund 100% MON siap diklaim di Lobi · Tx ${hash.slice(0, 10)}`
+          : `Round #${cancelledId.toString()} cancelled · 100% MON refund ready in Lobby · Tx ${hash.slice(0, 10)}`,
         5500
       );
     } catch (err: any) {
-      showNotice(`⚠️ ${err?.shortMessage || err?.message || 'Gagal membatalkan ronde'}`, 4500);
+      showNotice(`${err?.shortMessage || err?.message || 'Gagal membatalkan ronde'}`, 4500);
     } finally {
       setIsCancellingRound(false);
     }
@@ -582,12 +584,12 @@ export function App() {
       await refreshOnChainBalances();
       showNotice(
         language === 'id'
-          ? `⚡ Timeout AFK lawan diklaim on-chain! Tx: ${hash.slice(0, 10)}...`
-          : `⚡ Rival AFK timeout claimed on-chain! Tx: ${hash.slice(0, 10)}...`,
+          ? `Timeout AFK lawan diklaim on-chain · Tx ${hash.slice(0, 10)}`
+          : `Rival AFK timeout claimed on-chain · Tx ${hash.slice(0, 10)}`,
         4500
       );
     } catch (err: any) {
-      showNotice(`⚠️ ${err?.shortMessage || err?.message || 'Lawan belum melewati 8 detik AFK'}`, 4000);
+      showNotice(`${err?.shortMessage || err?.message || 'Lawan belum melewati 8 detik AFK'}`, 4000);
     } finally {
       setIsFinalizingOnChain(false);
     }
@@ -1749,16 +1751,16 @@ export function App() {
       sounds.playCombo(nextStreak);
 
       // Arcade Explosion Banner & Haptic Juice
-      let bannerTitle = language === 'id' ? 'GARIS BERSIH! 🌸' : 'LINE BLAST! 🌸';
+      let bannerTitle = language === 'id' ? 'GARIS BERSIH!' : 'LINE BLAST!';
       if (linesCleared === 2) {
-        bannerTitle = language === 'id' ? 'DOUBLE MELEDAK! ⚡' : 'DOUBLE BLAST! ⚡';
+        bannerTitle = language === 'id' ? 'DOUBLE MELEDAK!' : 'DOUBLE BLAST!';
       } else if (linesCleared === 3) {
-        bannerTitle = language === 'id' ? 'TRIPLE MELEDAK! 💥' : 'TRIPLE BLAST! 💥';
+        bannerTitle = language === 'id' ? 'TRIPLE MELEDAK!' : 'TRIPLE BLAST!';
       } else if (linesCleared >= 4) {
-        bannerTitle = language === 'id' ? 'BLITZ ROYALE! 👑' : 'BLITZ ROYALE! 👑';
+        bannerTitle = 'BLITZ ROYALE!';
       }
 
-      const comboText = nextStreak > 1 ? `COMBO x${nextStreak} 🔥 (+${scoreGain})` : `+${scoreGain} PTS`;
+      const comboText = nextStreak > 1 ? `COMBO x${nextStreak} (+${scoreGain})` : `+${scoreGain} PTS`;
       setClearBanner({ text: bannerTitle, subtext: comboText });
       setComboNotification({ streak: nextStreak, bonus: scoreGain });
       setTimeout(() => setComboNotification(null), 2200);
@@ -2930,7 +2932,7 @@ export function App() {
         </div>
       )}
 
-      {/* App Main View Container: Full-Stage for Lobby & Host QR; Centered Tactile Cabinet for Game */}
+      {/* App Main View Container: Full-Stage for Lobby & Host QR; Centered Plush Handheld Console for Game */}
       <div
         className={`w-full h-full min-h-[100dvh] flex items-center justify-center z-10 ${
           isFullStageView ? 'p-0' : 'p-0 sm:py-3'
@@ -2940,7 +2942,7 @@ export function App() {
           className={
             isFullStageView
               ? 'relative w-full h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden'
-              : 'relative w-full h-[100dvh] max-h-[100dvh] sm:h-[min(860px,96dvh)] sm:max-h-[880px] sm:w-[410px] bg-[#FFF8F7]/96 backdrop-blur-md text-[#2F121A] font-quicksand rounded-none sm:rounded-[44px] border-0 sm:border-4 border-[#FFD4E2] shadow-none sm:shadow-[0_24px_70px_rgba(255,115,155,0.3),0_8px_0_rgba(251,196,214,0.8)] flex flex-col justify-between items-center overflow-hidden flex-shrink-0 transition-all duration-300 px-2 pt-1 pb-1.5 sm:px-3 sm:py-2'
+              : 'clay-console-shell relative w-full h-[100dvh] max-h-[100dvh] sm:h-[min(860px,96dvh)] sm:max-h-[880px] sm:w-[422px] text-[#241022] font-quicksand rounded-none sm:rounded-[44px] flex flex-col justify-between items-center overflow-hidden flex-shrink-0 transition-all duration-300 px-2.5 pt-1.5 pb-2 sm:px-3.5 sm:py-2.5'
           }
         >
 
@@ -3005,58 +3007,113 @@ export function App() {
           ) : (
             <>
               {/* ============================================================ */}
-              {/* 1. TOP BAR (Figma Exact: Pause, Best Trophy Pill, Music)     */}
+              {/* 1. TOP BAR: Tactile Pause, Live PvP Telemetry / Solo Best, Audio */}
               {/* ============================================================ */}
-              <div className="flex-shrink-0 w-full flex items-center justify-between px-1 pt-1 pb-0.5">
-                {/* Left: Pause Button */}
+              <div className="flex-shrink-0 w-full flex items-center justify-between gap-2 px-0.5 pt-0.5 pb-0.5">
+                {/* Left: Plush 3D Pause Button */}
                 <button
                   type="button"
                   onClick={() => setIsPaused(true)}
-                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-[20px] bg-white border-2 border-[#FFD8E3] shadow-xs flex items-center justify-center text-[#9B1D3D] hover:bg-pink-50/60 active:scale-95 transition-all cursor-pointer"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-[18px] bg-white border border-[#FBCFE0] border-b-[3px] border-b-[#F7B6CA] shadow-xs flex items-center justify-center text-[#9B1D3D] hover:bg-pink-50 active:translate-y-0.5 active:border-b transition-all cursor-pointer flex-shrink-0"
                   title={language === 'id' ? 'Jeda Game' : 'Pause Game'}
                 >
-                  <Pause className="w-5 h-5 fill-[#9B1D3D]" />
+                  <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-[#9B1D3D]" />
                 </button>
 
-                {/* Center: Best Score Trophy Pill */}
-                <div className="h-10 sm:h-11 px-4 sm:px-5 rounded-full bg-white border border-[#FBCFE0] shadow-xs flex items-center gap-1.5 select-none">
-                  <TrophyBadgeIcon className="w-4 h-4 flex-shrink-0" />
-                  <span className="font-comfortaa font-bold text-xs uppercase tracking-wider text-[#FF5C7A]">
-                    BEST
-                  </span>
-                  <span className="font-comfortaa font-bold text-sm sm:text-base text-[#E11D48] tracking-tight">
-                    {Math.max(score, 14850).toLocaleString()}
-                  </span>
-                </div>
+                {/* Center: Live PvP Telemetry Pill OR Solo Honey-Gold Best Medal */}
+                {activeArenaConfig ? (
+                  <div
+                    data-pvp-telemetry-pill
+                    className="h-10 sm:h-11 px-3 rounded-full bg-white/95 border border-[#FBCFE0] border-b-[3px] border-b-[#F7B6CA] shadow-xs flex items-center justify-center gap-2 select-none min-w-0"
+                  >
+                    <span className="font-mono text-[10px] sm:text-[11px] font-bold text-[#795B6B] bg-[#FFF0F4] px-2 py-0.5 rounded-full border border-[#FBCFE0] whitespace-nowrap">
+                      #{activeArenaConfig.roomCode}
+                    </span>
 
-                {/* Right: Sound / Music Toggle */}
+                    <span
+                      data-pvp-timer
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-comfortaa font-black text-xs tracking-tight whitespace-nowrap ${
+                        timeLeft <= 10
+                          ? 'bg-rose-100 text-[#E11D48] border border-rose-300 animate-pulse'
+                          : 'bg-[#FFF7FA] text-[#241022] border border-[#FBCFE0]'
+                      }`}
+                    >
+                      <Timer className="w-3 h-3 flex-shrink-0 text-[#E11D48]" />
+                      <span>{timeLeft}s</span>
+                    </span>
+
+                    {displayPot > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-comfortaa font-black text-[#92400E] bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap">
+                        <PrizeCoinIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span>{Number(displayPot.toFixed(3))}</span>
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="h-10 sm:h-11 px-4 sm:px-5 rounded-full bg-gradient-to-b from-[#FFFDF2] to-[#FEF3C7] border border-[#FDE047] border-b-[3px] border-b-[#F59E0B]/50 shadow-xs flex items-center gap-1.5 select-none">
+                    <TrophyBadgeIcon className="w-4 h-4 flex-shrink-0" />
+                    <span className="font-comfortaa font-extrabold text-[11px] uppercase tracking-wider text-[#92400E]">
+                      BEST
+                    </span>
+                    <span className="font-comfortaa font-black text-sm sm:text-base text-[#D81B60] tracking-tight">
+                      {Math.max(score, 14850).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+
+                {/* Right: Plush 3D Sound / Mute Toggle (Reactive Icon) */}
                 <button
                   type="button"
                   onClick={() => setIsMuted(sounds.toggleMute())}
-                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-[20px] bg-white border-2 border-[#FFD8E3] shadow-xs flex items-center justify-center text-[#FF3366] hover:bg-pink-50/60 active:scale-95 transition-all cursor-pointer"
+                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-[18px] bg-white border border-b-[3px] shadow-xs flex items-center justify-center hover:bg-pink-50 active:translate-y-0.5 active:border-b transition-all cursor-pointer flex-shrink-0 ${
+                    isMuted
+                      ? 'border-[#E5D5DC] border-b-[#D5C0C9] text-[#9A7D8A]'
+                      : 'border-[#FBCFE0] border-b-[#F7B6CA] text-[#E11D48]'
+                  }`}
                   title={isMuted ? 'Unmute' : 'Mute'}
                 >
-                  <Music className="w-5 h-5" />
+                  {isMuted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />}
                 </button>
               </div>
 
               {/* ============================================================ */}
-              {/* 2. BIG SCORE DISPLAY                                         */}
+              {/* 2. SCORE STAGE WITH REACTIVE MINI MONA BUNNY BUDDY           */}
               {/* ============================================================ */}
-              <div className="flex-shrink-0 w-full text-center mt-1 mb-1 sm:mt-1.5 sm:mb-1.5 select-none">
-                <span className="font-comfortaa font-bold text-[38px] sm:text-[44px] text-[#421727] tracking-tight leading-none block">
-                  {score.toLocaleString()}
-                </span>
-              </div>
+              {(() => {
+                const mascotMood = isSelfEliminated
+                  ? 'sad'
+                  : comboNotification || clearingRows.length > 0 || clearingCols.length > 0
+                  ? 'happy'
+                  : isAttackedFlash || isFrostLocked || pendingAttacks.length > 0 || (activeArenaConfig && mana >= 30)
+                  ? 'battle'
+                  : 'idle';
+                return (
+                  <div className="flex-shrink-0 w-full flex items-center justify-center gap-2.5 mt-0.5 mb-0.5 select-none">
+                    <div className="flex-shrink-0 -my-1" aria-hidden="true">
+                      <MonaBunnyMascot mood={mascotMood} size={44} showAura={false} />
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-fredoka font-bold text-[36px] sm:text-[42px] text-[#241022] tracking-tight leading-none">
+                        {score.toLocaleString()}
+                      </span>
+                      {comboStreak > 1 && (
+                        <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#FF5577] to-[#F59E0B] text-white font-comfortaa font-black text-[10px] tracking-wide shadow-xs animate-bounce">
+                          x{comboStreak}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* ============================================================ */}
               {/* 3. SUB-HEADER: BLOSSOM COMBO PILL (Solo) or PLAYER CHIPS (PVP) */}
               {/* ============================================================ */}
               {!activeArenaConfig ? (
                 /* SOLO MODE: Dynamic Blossom Combo Toast */
-                <div className="flex-shrink-0 w-full h-9 sm:h-10 flex items-center justify-center mb-1 select-none">
+                <div className="flex-shrink-0 w-full h-9 sm:h-10 flex items-center justify-center mb-0.5 select-none">
                   {comboNotification ? (
-                    <div className="h-9 sm:h-10 px-4 rounded-full bg-gradient-to-r from-[#FF5C7A] via-[#FF758F] to-[#FBBF24] shadow-[0_4px_16px_rgba(255,92,122,0.35)] flex items-center justify-between gap-3 text-white animate-bounce">
+                    <div className="h-9 sm:h-10 px-4 rounded-full bg-gradient-to-r from-[#FF5C7A] via-[#FF758F] to-[#FBBF24] shadow-[0_4px_16px_rgba(255,92,122,0.35)] flex items-center justify-between gap-3 text-white animate-bounce border border-white/60">
                       <span className="font-comfortaa font-black text-xs sm:text-sm tracking-wide flex items-center gap-1.5 drop-shadow-xs">
                         <BlossomPetalIcon className="w-4 h-4 text-white" />
                         <span>
@@ -3070,40 +3127,68 @@ export function App() {
                       </span>
                     </div>
                   ) : (
-                    <div className="h-1.5 w-12 rounded-full bg-[#FFD8E3]/40" />
+                    <div className="px-3 py-1 rounded-full bg-white/75 border border-[#FBCFE0] text-[10px] font-comfortaa font-bold text-[#885167]">
+                      {language === 'id'
+                        ? 'Tarik atau ketuk balok untuk menyusun garis 8×8'
+                        : 'Drag or tap pieces to clear 8×8 lines'}
+                    </div>
                   )}
                 </div>
               ) : (
-                /* PVP BATTLE MODE: Horizontal Player Chips + Multi-Weapon Dock */
-                <div className="flex-shrink-0 w-full flex flex-col items-center mb-1 sm:mb-1.5">
+                /* PVP BATTLE MODE: Tactile Rival Progress Chips + Multi-Weapon Dock */
+                <div className="flex-shrink-0 w-full flex flex-col items-center mb-1">
                   <div className="w-full overflow-x-auto scrollbar-none py-1 px-1">
                     <div className="flex items-center gap-1.5 sm:gap-2 w-max mx-auto px-1">
                       {/* P1 (Me / Host) */}
-                      <div
-                        data-self-chip="true"
-                        className={`min-w-[52px] px-2 py-1 rounded-[16px] flex flex-col items-center justify-center font-comfortaa flex-shrink-0 border-2 shadow-xs select-none ${
-                          isSelfEliminated
-                            ? 'bg-gray-100 border-gray-300 text-gray-500 opacity-75'
-                            : 'bg-white border-[#FFAEC0] text-[#E11D48]'
-                        }`}
-                        title={playerName || 'Pemain_1 (Anda)'}
-                      >
-                        <span className="font-bold text-[11px] sm:text-xs leading-none">P1</span>
-                        <span
-                          className={`text-[9px] font-extrabold leading-none mt-0.5 inline-flex items-center gap-0.5 ${
-                            isSelfEliminated ? 'text-rose-500' : 'text-emerald-600'
-                          }`}
-                        >
-                          {isSelfEliminated ? (
-                            <>
-                              <KoSkullIcon className="w-2.5 h-2.5" />
-                              <span>KO</span>
-                            </>
-                          ) : (
-                            `${getPlayerFillPercent(effectiveCollisionBoard)}%`
-                          )}
-                        </span>
-                      </div>
+                      {(() => {
+                        const selfFill = getPlayerFillPercent(effectiveCollisionBoard);
+                        return (
+                          <div
+                            data-self-chip="true"
+                            className={`min-w-[60px] px-2.5 py-1 rounded-[16px] flex flex-col items-center justify-center font-comfortaa flex-shrink-0 border-2 border-b-[3px] shadow-xs select-none ${
+                              isSelfEliminated
+                                ? 'bg-gray-100 border-gray-300 text-gray-500 opacity-75'
+                                : 'bg-gradient-to-b from-white to-[#FFF3F7] border-[#FFAEC0] border-b-[#F48AA4] text-[#D81B60]'
+                            }`}
+                            title={playerName || 'Pemain_1 (Anda)'}
+                          >
+                            <span className="font-black text-[11px] leading-none flex items-center gap-1">
+                              <span>P1</span>
+                              {!isSelfEliminated && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              )}
+                            </span>
+                            <span
+                              className={`text-[9px] font-extrabold leading-none mt-0.5 inline-flex items-center gap-0.5 ${
+                                isSelfEliminated ? 'text-rose-500' : 'text-emerald-700'
+                              }`}
+                            >
+                              {isSelfEliminated ? (
+                                <>
+                                  <KoSkullIcon className="w-2.5 h-2.5" />
+                                  <span>KO</span>
+                                </>
+                              ) : (
+                                `${selfFill}%`
+                              )}
+                            </span>
+                            {!isSelfEliminated && (
+                              <div className="w-full h-1 rounded-full bg-pink-100 overflow-hidden mt-1">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    selfFill >= 80
+                                      ? 'bg-rose-500'
+                                      : selfFill >= 50
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400'
+                                  }`}
+                                  style={{ width: `${Math.max(8, selfFill)}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Opponents P2, P3, P4... */}
                       {opponents.slice(0, currentMaxPlayers - 1).map((opp, idx) => {
@@ -3121,16 +3206,19 @@ export function App() {
                               setSelectedTargetId(opp.id);
                               sounds.playPickup();
                             }}
-                            className={`min-w-[58px] px-2 py-1 rounded-[16px] flex flex-col items-center justify-center font-comfortaa flex-shrink-0 transition-all relative ${
+                            className={`min-w-[68px] px-2.5 py-1 rounded-[16px] flex flex-col items-center justify-center font-comfortaa flex-shrink-0 transition-all relative ${
                               !isAlive
                                 ? 'opacity-40 line-through bg-gray-100 border-2 border-gray-300 text-gray-400 cursor-not-allowed'
                                 : isSelected
-                                ? 'bg-pink-50 border-2 border-[#FF3366] ring-2 ring-[#FF3366] text-[#FF3366] font-extrabold scale-105 shadow-sm cursor-pointer'
-                                : 'bg-white border-2 border-[#FFAEC0] text-[#E11D48] shadow-xs hover:border-[#FF5C7A] cursor-pointer'
+                                ? 'bg-gradient-to-b from-[#FFF0F5] to-[#FFE0EC] border-2 border-[#FF3366] border-b-[3px] border-b-[#BE123C] ring-2 ring-[#FF3366]/35 text-[#D81B60] font-extrabold scale-105 shadow-sm cursor-pointer'
+                                : 'bg-white border-2 border-[#FFD2DF] border-b-[3px] border-b-[#F7B6CA] text-[#241022] shadow-xs hover:border-[#FF5C7A] cursor-pointer'
                             }`}
                             title={`${opp.name || `P${idx + 2}`} • Skor ${opp.score ?? 0} • ${opp.boardFillPercent}% isi`}
                           >
-                            <span className="font-bold text-[11px] sm:text-xs leading-none flex items-center gap-0.5">
+                            <span className="font-black text-[11px] leading-none flex items-center gap-0.5">
+                              {isAlive && isSelected && (
+                                <Crosshair className="w-2.5 h-2.5 text-[#E11D48] flex-shrink-0" />
+                              )}
                               <span>P{idx + 2}</span>
                               {isAlive && opp.sabotaged && (
                                 <span
@@ -3153,13 +3241,13 @@ export function App() {
                                   ? 'text-gray-400'
                                   : opp.boardFillPercent >= 80
                                   ? 'text-rose-600 animate-pulse font-black'
-                                  : 'text-[#795B6B]'
+                                  : 'text-[#6D4759]'
                               }`}
                             >
                               {isAlive ? (
                                 <>
                                   <span>{opp.boardFillPercent}%</span>
-                                  <span>•</span>
+                                  <span>·</span>
                                   <StarScoreIcon className="w-2.5 h-2.5" />
                                   <span>{opp.score ?? 0}</span>
                                 </>
@@ -3170,6 +3258,20 @@ export function App() {
                                 </>
                               )}
                             </span>
+                            {isAlive && (
+                              <div className="w-full h-1 rounded-full bg-pink-100 overflow-hidden mt-1">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    opp.boardFillPercent >= 80
+                                      ? 'bg-rose-500'
+                                      : opp.boardFillPercent >= 50
+                                      ? 'bg-amber-400'
+                                      : 'bg-sky-400'
+                                  }`}
+                                  style={{ width: `${Math.max(8, opp.boardFillPercent)}%` }}
+                                />
+                              </div>
+                            )}
                           </button>
                         );
                       })}
@@ -3180,7 +3282,7 @@ export function App() {
                   {isSelfEliminated && (
                     <div
                       data-spectating-banner="true"
-                      className="w-full max-w-[355px] px-3 py-1.5 mt-0.5 rounded-2xl bg-slate-800 text-white border border-slate-600 text-[10px] font-comfortaa font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                      className="w-full max-w-[368px] px-3 py-1.5 mt-0.5 rounded-2xl bg-[#241022] text-white border border-pink-400/35 text-[10px] font-comfortaa font-bold flex items-center justify-center gap-1.5 shadow-sm"
                     >
                       <SpectateEyeIcon className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" />
                       <span>
@@ -3192,11 +3294,11 @@ export function App() {
                   )}
 
                   {/* 3-WEAPON MULTI-WEAPON TACTICAL DOCK */}
-                  <div className="w-full px-2 mt-0.5 flex flex-col items-center gap-1">
+                  <div className="w-full px-1 mt-0.5 flex flex-col items-center gap-1">
                     {!roundWeaponsEnabled ? (
                       <div
                         data-zen-mode-pill="true"
-                        className="w-full max-w-[355px] h-8 rounded-[16px] bg-emerald-50 border border-emerald-200 px-3 flex items-center justify-center gap-1.5 text-[10px] font-comfortaa font-extrabold text-emerald-700 select-none"
+                        className="w-full max-w-[368px] h-8 rounded-[16px] bg-emerald-50 border border-emerald-200 px-3 flex items-center justify-center gap-1.5 text-[10px] font-comfortaa font-extrabold text-emerald-700 select-none"
                       >
                         <ZenRingIcon className="w-3.5 h-3.5 flex-shrink-0" />
                         <span>
@@ -3206,7 +3308,7 @@ export function App() {
                         </span>
                       </div>
                     ) : mana >= 30 ? (
-                      <div className="w-full max-w-[355px] grid grid-cols-3 gap-1.5 select-none">
+                      <div className="w-full max-w-[368px] grid grid-cols-3 gap-1.5 select-none">
                         <button
                           data-single-attack-btn
                           data-weapon-btn="glitch"
@@ -3214,9 +3316,9 @@ export function App() {
                           type="button"
                           disabled={isSelfEliminated || mana < 30}
                           onClick={() => handleFireWeapon('glitch')}
-                          className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
+                          className={`h-10 sm:h-11 rounded-[18px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
                             !isSelfEliminated && mana >= 30
-                              ? 'shine-sweep bg-gradient-to-r from-[#FF5C7A] to-[#E11D48] text-white border-[#9F1239] shadow-[0_4px_14px_rgba(255,51,102,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
+                              ? 'shine-sweep bg-gradient-to-b from-[#FF6584] to-[#E11D48] text-white border-[#9F1239] shadow-[0_6px_16px_rgba(225,29,72,0.36)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
                               : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
                           }`}
                           title={language === 'id' ? 'Glitch Stone: 1 Batu Sabotase (30 Mana)' : 'Glitch Stone: 1 Stone (30 Mana)'}
@@ -3234,9 +3336,9 @@ export function App() {
                           type="button"
                           disabled={isSelfEliminated || mana < 60}
                           onClick={() => handleFireWeapon('toxic')}
-                          className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
+                          className={`h-10 sm:h-11 rounded-[18px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
                             !isSelfEliminated && mana >= 60
-                              ? 'shine-sweep bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-800 shadow-[0_4px_14px_rgba(16,185,129,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
+                              ? 'shine-sweep bg-gradient-to-b from-fuchsia-500 to-purple-700 text-white border-purple-900 shadow-[0_6px_16px_rgba(168,85,247,0.38)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
                               : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
                           }`}
                           title={language === 'id' ? 'Toxic Hand: Kutuk slot lawan jadi 3×3 (60 Mana)' : 'Toxic Hand: Curse rival slot to 3×3 (60 Mana)'}
@@ -3245,7 +3347,7 @@ export function App() {
                             <ToxicCubeIcon className="w-3 h-3" />
                             <span>TOXIC</span>
                           </span>
-                          <span className={`text-[9px] font-bold ${!isSelfEliminated && mana >= 60 ? 'text-emerald-100' : 'text-slate-400'}`}>
+                          <span className={`text-[9px] font-bold ${!isSelfEliminated && mana >= 60 ? 'text-fuchsia-100' : 'text-slate-400'}`}>
                             {mana >= 60 ? '60 MANA' : `${mana}/60`}
                           </span>
                         </button>
@@ -3256,9 +3358,9 @@ export function App() {
                           type="button"
                           disabled={isSelfEliminated || mana < 100}
                           onClick={() => handleFireWeapon('frost')}
-                          className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
+                          className={`h-10 sm:h-11 rounded-[18px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
                             !isSelfEliminated && mana >= 100
-                              ? 'shine-sweep bg-gradient-to-r from-sky-400 to-blue-600 text-white border-blue-800 shadow-[0_4px_14px_rgba(56,189,248,0.45)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
+                              ? 'shine-sweep bg-gradient-to-b from-sky-400 to-blue-600 text-white border-blue-800 shadow-[0_6px_16px_rgba(56,189,248,0.42)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
                               : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
                           }`}
                           title={language === 'id' ? 'Frost Lock: 3 Batu Frost + Beku Kombo & -50% Mana (100 Mana)' : 'Frost Lock: 3 Frost Stones + Combo Freeze (100 Mana)'}
@@ -3273,29 +3375,21 @@ export function App() {
                         </button>
                       </div>
                     ) : (
-                      <div className="w-full max-w-[355px] h-9 sm:h-10 rounded-[18px] bg-[#FFF0F4] border-2 border-[#FFD8E3] shadow-xs px-3.5 flex items-center justify-between relative overflow-hidden select-none">
+                      <div className="w-full max-w-[368px] h-9 sm:h-10 rounded-[18px] bg-white border border-[#FBCFE0] border-b-[3px] border-b-[#F7B6CA] shadow-xs px-3 flex items-center justify-between relative overflow-hidden select-none">
                         <div
-                          className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-[#FF8DA1]/40 via-[#FF5C7A]/50 to-[#FF3366]/60 transition-all duration-300"
+                          className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-[#FF9EB5]/45 via-[#FF6584]/55 to-[#FF3366]/65 transition-all duration-300"
                           style={{ width: `${Math.min(100, (mana / 30) * 100)}%` }}
                         />
-                        <div className="relative z-10 flex items-center gap-1.5 font-comfortaa font-bold text-[11px] sm:text-xs text-[#241022]">
+                        <div className="relative z-10 flex items-center gap-1.5 font-comfortaa font-bold text-[11px] text-[#241022]">
                           <ManaBoltIcon className="w-3.5 h-3.5 text-[#E11D48]" />
-                          <span className="font-extrabold text-[#E11D48]">
-                            MANA: {mana} / 30
+                          <span className="font-extrabold text-[#D81B60]">
+                            MANA {mana}/30
                           </span>
                         </div>
-                        <div className="relative z-10 flex items-center gap-1 font-comfortaa font-bold text-[10px] text-[#795B6B]">
-                          <span>
-                            {activeRoundId !== null
-                              ? (language === 'id'
-                                  ? 'Clear garis = Mana (30/60/100)'
-                                  : 'Clear lines = Mana (30/60/100)')
-                              : mana < 10
-                              ? (language === 'id' ? 'Pasang 3 balok lagi' : 'Place 3 more blocks')
-                              : mana < 20
-                              ? (language === 'id' ? 'Pasang 2 balok lagi' : 'Place 2 more blocks')
-                              : (language === 'id' ? 'Pasang 1 balok lagi' : 'Place 1 more block')}
-                          </span>
+                        <div className="relative z-10 flex items-center gap-1 text-[9.5px] font-comfortaa font-bold text-[#6D4759]">
+                          <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#BE123C]">30</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-purple-50 border border-purple-200/80 text-purple-700">60</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200/80 text-sky-700">100</span>
                         </div>
                       </div>
                     )}
@@ -3567,99 +3661,110 @@ export function App() {
       {pendingJoinConfirm && (
         <div
           data-join-confirm-modal
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241022]/50 backdrop-blur-sm select-none font-quicksand text-[#241022]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241022]/52 backdrop-blur-sm animate-fadeIn select-none font-quicksand text-[#241022]"
         >
-          <div className="w-full max-w-[390px] rounded-[28px] bg-white border border-[#F3DCE5] shadow-[0_24px_60px_rgba(36,16,34,0.22)] p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <MonadianLogoMark size={36} />
-              <div className="min-w-0">
-                <h3 className="font-fredoka font-bold text-lg text-[#241022] leading-tight">
-                  {language === 'id'
-                    ? `Gabung Arena #${pendingJoinConfirm.roundId.toString()}`
-                    : `Join Arena #${pendingJoinConfirm.roundId.toString()}`}
-                </h3>
-                <p className="text-xs font-medium text-[#6D4759] mt-0.5">
-                  {language === 'id'
-                    ? 'Data tiket diverifikasi langsung dari blockchain Monad.'
-                    : 'Entry fee verified directly from Monad blockchain.'}
-                </p>
+          <div className="relative w-full max-w-[396px] flex flex-col items-center animate-modal-pop">
+            <div className="absolute -top-6 left-0 right-0 flex items-center justify-center gap-7 pointer-events-none z-0">
+              <div className="w-8 h-11 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-left origin-bottom">
+                <div className="w-4 h-6 rounded-t-full bg-[#FF8DA1]/60" />
+              </div>
+              <div className="w-8 h-11 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-right origin-bottom">
+                <div className="w-4 h-6 rounded-t-full bg-[#FF8DA1]/60" />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 mb-4">
-              <div className="rounded-2xl bg-[#FFF8FA] border border-[#F3DCE5] p-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
-                  {language === 'id' ? 'Tiket Masuk' : 'Entry Fee'}
-                </span>
-                <span
-                  className={`mt-1 block font-fredoka font-bold text-base ${
-                    pendingJoinConfirm.entryFeeWei === 0n ? 'text-emerald-700' : 'text-[#241022]'
-                  }`}
+            <div className="clay-card relative z-10 w-full rounded-[32px] p-6 ring-2 ring-white/80">
+              <div className="flex items-center gap-3 mb-4">
+                <MonadianLogoMark size={38} />
+                <div className="min-w-0">
+                  <h3 className="font-fredoka font-bold text-xl text-[#241022] leading-tight">
+                    {language === 'id'
+                      ? `Gabung Arena #${pendingJoinConfirm.roundId.toString()}`
+                      : `Join Arena #${pendingJoinConfirm.roundId.toString()}`}
+                  </h3>
+                  <p className="text-xs font-medium text-[#6D4759] mt-0.5">
+                    {language === 'id'
+                      ? 'Data tiket diverifikasi langsung dari blockchain Monad.'
+                      : 'Entry fee verified directly from Monad blockchain.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 mb-4">
+                <div className="rounded-2xl bg-[#FFF7FA] border border-[#FBCFE0] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
+                    {language === 'id' ? 'Tiket Masuk' : 'Entry Fee'}
+                  </span>
+                  <span
+                    className={`mt-1 block font-fredoka font-bold text-base ${
+                      pendingJoinConfirm.entryFeeWei === 0n ? 'text-emerald-700' : 'text-[#241022]'
+                    }`}
+                  >
+                    {pendingJoinConfirm.entryFeeWei === 0n
+                      ? language === 'id'
+                        ? 'Gratis'
+                        : 'Free'
+                      : `${pendingJoinConfirm.entryFeeMon} MON`}
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-gradient-to-b from-[#FFFDF2] to-[#FEF9C3]/70 border border-[#FDE047] p-3">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#92400E] block">
+                    {language === 'id' ? 'Pot Saat Ini' : 'Current Pool'}
+                  </span>
+                  <span className="mt-1 block font-fredoka font-bold text-base text-[#241022]">
+                    {pendingJoinConfirm.prizePoolMon} MON
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-[#FFF7FA] border border-[#FBCFE0] p-3">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
+                    {language === 'id' ? 'Peserta' : 'Players'}
+                  </span>
+                  <span className="mt-1 block font-fredoka font-bold text-sm text-[#241022]">
+                    {pendingJoinConfirm.playerCount} / {pendingJoinConfirm.maxPlayers}
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-[#FFF7FA] border border-[#FBCFE0] p-3">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
+                    {language === 'id' ? 'Mode' : 'Mode'}
+                  </span>
+                  <span className="mt-1 block font-fredoka font-bold text-sm text-[#241022]">
+                    {pendingJoinConfirm.durationSeconds}s ·{' '}
+                    {pendingJoinConfirm.weaponsEnabled
+                      ? language === 'id'
+                        ? 'Senjata'
+                        : 'Weapons'
+                      : 'Zen'}
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-[11px] font-medium text-[#6D4759] bg-[#FFF8FA] border border-[#F3DCE5] rounded-2xl px-3.5 py-2.5 mb-4 leading-relaxed">
+                {language === 'id'
+                  ? 'Jika saldo gas Session Key rendah, +0.25 MON dapat diisi otomatis agar gerak 0-popup dan sisa gas 100% bisa ditarik kembali.'
+                  : 'If Session Key gas is low, +0.25 MON may auto-fund for 0-popup moves and is 100% sweepable back anytime.'}
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingJoinConfirm(null)}
+                  className="h-11 rounded-full bg-white hover:bg-[#FFF5F7] border border-[#E8CFD9] border-b-2 text-xs font-comfortaa font-bold text-[#6D4759] cursor-pointer active:translate-y-0.5 transition-all"
                 >
-                  {pendingJoinConfirm.entryFeeWei === 0n
-                    ? language === 'id'
-                      ? 'Gratis'
-                      : 'Free'
-                    : `${pendingJoinConfirm.entryFeeMon} MON`}
-                </span>
+                  {language === 'id' ? 'Batal' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  data-confirm-join-btn
+                  disabled={isJoiningRoom}
+                  onClick={() => executeConfirmedJoin(pendingJoinConfirm.roundId)}
+                  className="shine-sweep h-11 rounded-full bg-gradient-to-r from-[#FF5577] via-[#FF3B66] to-[#E11D48] text-white border-b-[4px] border-[#A81136] text-xs font-comfortaa font-black shadow-[0_8px_20px_rgba(225,29,72,0.3)] hover:brightness-105 cursor-pointer active:translate-y-0.5 active:border-b-[2px] transition-all disabled:opacity-60"
+                >
+                  {language === 'id' ? 'Konfirmasi & Gabung' : 'Confirm & Join'}
+                </button>
               </div>
-
-              <div className="rounded-2xl bg-[#FFF8FA] border border-[#F3DCE5] p-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
-                  {language === 'id' ? 'Pot Saat Ini' : 'Current Pool'}
-                </span>
-                <span className="mt-1 block font-fredoka font-bold text-base text-[#241022]">
-                  {pendingJoinConfirm.prizePoolMon} MON
-                </span>
-              </div>
-
-              <div className="rounded-2xl bg-[#FFF8FA] border border-[#F3DCE5] p-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
-                  {language === 'id' ? 'Peserta' : 'Players'}
-                </span>
-                <span className="mt-1 block font-fredoka font-bold text-sm text-[#241022]">
-                  {pendingJoinConfirm.playerCount} / {pendingJoinConfirm.maxPlayers}
-                </span>
-              </div>
-
-              <div className="rounded-2xl bg-[#FFF8FA] border border-[#F3DCE5] p-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6477] block">
-                  {language === 'id' ? 'Mode' : 'Mode'}
-                </span>
-                <span className="mt-1 block font-fredoka font-bold text-sm text-[#241022]">
-                  {pendingJoinConfirm.durationSeconds}s ·{' '}
-                  {pendingJoinConfirm.weaponsEnabled
-                    ? language === 'id'
-                      ? 'Senjata'
-                      : 'Weapons'
-                    : 'Zen'}
-                </span>
-              </div>
-            </div>
-
-            <p className="text-[11px] font-medium text-[#6D4759] bg-[#FFF8FA] border border-[#F3DCE5] rounded-2xl px-3.5 py-2.5 mb-4 leading-relaxed">
-              {language === 'id'
-                ? 'Jika saldo gas Session Key rendah, +0.25 MON dapat diisi otomatis agar gerak 0-popup dan sisa gas 100% bisa ditarik kembali.'
-                : 'If Session Key gas is low, +0.25 MON may auto-fund for 0-popup moves and is 100% sweepable back anytime.'}
-            </p>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setPendingJoinConfirm(null)}
-                className="h-11 rounded-full bg-white hover:bg-[#FFF5F7] border border-[#E8CFD9] text-xs font-comfortaa font-bold text-[#6D4759] cursor-pointer active:scale-95 transition-all"
-              >
-                {language === 'id' ? 'Batal' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                data-confirm-join-btn
-                disabled={isJoiningRoom}
-                onClick={() => executeConfirmedJoin(pendingJoinConfirm.roundId)}
-                className="h-11 rounded-full bg-gradient-to-r from-[#FF4D73] to-[#E11D48] text-white text-xs font-comfortaa font-bold shadow-[0_8px_20px_rgba(225,29,72,0.28)] hover:brightness-105 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
-              >
-                {language === 'id' ? 'Konfirmasi & Gabung' : 'Confirm & Join'}
-              </button>
             </div>
           </div>
         </div>
@@ -3669,11 +3774,11 @@ export function App() {
       {arenaSetupState && (
         <div
           data-arena-setup-modal
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241022]/45 backdrop-blur-sm select-none font-quicksand text-[#241022]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241022]/48 backdrop-blur-sm animate-fadeIn select-none font-quicksand text-[#241022]"
         >
-          <div className="w-full max-w-[380px] rounded-[28px] bg-white border border-[#F3DCE5] shadow-[0_24px_60px_rgba(36,16,34,0.22)] p-6">
+          <div className="clay-card w-full max-w-[388px] rounded-[30px] p-6 ring-2 ring-white/80 animate-modal-pop">
             <div className="flex items-center gap-3 mb-4">
-              <MonadianLogoMark size={38} />
+              <MonadianLogoMark size={40} />
               <div className="min-w-0">
                 <h3 className="font-fredoka font-bold text-lg text-[#241022] leading-tight">
                   {arenaSetupState.title}
