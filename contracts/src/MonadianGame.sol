@@ -35,6 +35,8 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
     mapping(uint256 => address) public roundCreators;
     mapping(uint256 => uint32) public roundCreatedAt;
     mapping(uint256 => bytes32) public roundSeeds;
+    mapping(uint256 => uint256) public roundSeedBlocks;
+    mapping(uint256 => bytes32) private roundSeedSalts;
     mapping(uint256 => uint32) public roundStartTimes;
     mapping(uint256 => address[]) public roundPlayers;
     mapping(uint256 => uint256) public activePlayersCount;
@@ -98,6 +100,10 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
 
     function _joinRound(uint256 roundId, address sessionKey, uint64 sessionExpiry) internal {
         require(roundStatuses[roundId] == RoundStatus.MATCHMAKING, "Not in matchmaking");
+        require(
+            block.timestamp < uint256(roundCreatedAt[roundId]) + MATCHMAKING_TIMEOUT,
+            "Matchmaking timed out"
+        );
         RoundConfig memory config = roundConfigs[roundId];
         require(msg.value == config.entryFee, "Incorrect entry fee");
         require(roundPlayers[roundId].length < config.maxPlayers, "Lobby is full");
@@ -195,16 +201,18 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
     }
 
     /**
-     * @notice Memulai ronde pertandingan secara manual oleh host, atau oleh siapa saja setelah MATCHMAKING_TIMEOUT.
+     * @notice Memulai ronde pertandingan secara manual oleh host, atau oleh peserta terdaftar setelah MATCHMAKING_TIMEOUT.
      */
     function startRound(uint256 roundId) external override {
         require(roundStatuses[roundId] == RoundStatus.MATCHMAKING, "Not in matchmaking");
         require(roundPlayers[roundId].length >= 2, "Need at least 2 players");
-        require(
-            msg.sender == roundCreators[roundId] ||
+        if (msg.sender != roundCreators[roundId]) {
+            require(
                 block.timestamp >= uint256(roundCreatedAt[roundId]) + MATCHMAKING_TIMEOUT,
-            "Only creator before timeout"
-        );
+                "Only creator before timeout"
+            );
+            require(playerStates[roundId][msg.sender].lastMoveTimestamp != 0, "Not a participant");
+        }
         _startRound(roundId);
     }
 
@@ -244,10 +252,12 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
 
     function _startRound(uint256 roundId) internal {
         roundStatuses[roundId] = RoundStatus.ACTIVE;
-        bytes32 seed = keccak256(
-            abi.encodePacked(block.prevrandao, block.timestamp, roundId, roundPlayers[roundId].length)
+        // [S-2] Tunda finalisasi seed hingga blok masa depan (block.number + 1) tersegel oleh konsensus,
+        // menutup vektor same-tx smart-contract seed grinding & same-block proposer reordering.
+        roundSeedBlocks[roundId] = block.number + 1;
+        roundSeedSalts[roundId] = keccak256(
+            abi.encodePacked(block.prevrandao, block.timestamp, roundId, roundPlayers[roundId].length, msg.sender)
         );
-        roundSeeds[roundId] = seed;
         roundStartTimes[roundId] = uint32(block.timestamp);
 
         // Update lastMoveTimestamp untuk seluruh pemain terdaftar
@@ -256,7 +266,44 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
             playerStates[roundId][players[i]].lastMoveTimestamp = uint32(block.timestamp);
         }
 
-        emit RoundStarted(roundId, seed, uint32(block.timestamp));
+        emit RoundStarted(roundId, bytes32(0), uint32(block.timestamp));
+    }
+
+    /**
+     * @dev Menurunkan seed ronde dari blockhash masa depan (seedBlock) + salt terikat ronde.
+     *      Mengembalikan bytes32(0) jika block.number <= roundSeedBlocks[roundId] sehingga
+     *      kontrak penyerang tidak dapat membaca atau melakukan revert berdasarkan seed di blok yang sama.
+     */
+    function _deriveRoundSeed(uint256 roundId) internal view returns (bytes32) {
+        bytes32 sealedSeed = roundSeeds[roundId];
+        if (sealedSeed != bytes32(0)) {
+            return sealedSeed;
+        }
+        uint256 seedBlock = roundSeedBlocks[roundId];
+        if (seedBlock == 0 || block.number <= seedBlock) {
+            return bytes32(0);
+        }
+        bytes32 bhash = blockhash(seedBlock);
+        if (bhash == bytes32(0)) {
+            // Fallback bila >256 blok berlalu sebelum langkah pertama agar ronde tidak pernah deadlock
+            bhash = blockhash(block.number - 1);
+            if (bhash == bytes32(0)) {
+                bhash = bytes32(block.prevrandao);
+            }
+        }
+        bytes32 derived = keccak256(abi.encodePacked(bhash, roundSeedSalts[roundId]));
+        return derived == bytes32(0) ? bytes32(uint256(1)) : derived;
+    }
+
+    function _sealRoundSeed(uint256 roundId) internal returns (bytes32 seed) {
+        seed = roundSeeds[roundId];
+        if (seed != bytes32(0)) {
+            return seed;
+        }
+        seed = _deriveRoundSeed(roundId);
+        require(seed != bytes32(0), "Seed not ready");
+        roundSeeds[roundId] = seed;
+        emit RoundSeedSealed(roundId, seed);
     }
 
     /**
@@ -338,6 +385,7 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
         uint8 x,
         uint8 y
     ) internal {
+        _sealRoundSeed(roundId);
         PlayerState storage state = playerStates[roundId][actor];
         uint64 boardWithSabotage;
         uint8 effectiveToxicMask;
@@ -622,6 +670,10 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
         return false;
     }
 
+    function getEffectiveSeed(uint256 roundId) external view override returns (bytes32) {
+        return _deriveRoundSeed(roundId);
+    }
+
     function getPlayerState(uint256 roundId, address player)
         external
         view
@@ -637,8 +689,9 @@ contract MonadianGame is IMonadianGame, ReentrancyGuardTransient {
         override
         returns (uint8[3] memory pieces, bool[3] memory used)
     {
+        bytes32 seed = _deriveRoundSeed(roundId);
+        require(seed != bytes32(0), "Seed not ready");
         PlayerState memory state = playerStates[roundId][player];
-        bytes32 seed = roundSeeds[roundId];
         uint8 pendingToxic = COMBAT_MODULE.getPendingToxicCharges(roundId, player);
         uint8 effectiveToxicMask = _computeEffectiveToxicMask(
             state.usedPiecesMask,

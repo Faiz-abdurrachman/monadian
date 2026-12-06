@@ -105,6 +105,15 @@ cast send "$GAME" \
 
 assert_eq "Round 1 status (ACTIVE=2)" "$(cast call "$GAME" "roundStatuses(uint256)(uint8)" 1 --rpc-url "$RPC_URL")" "2"
 
+# [S-2] Verify same-block seed grinding guard blocks getHandPieces before seedBlock + 1, then mine 2 blocks
+if cast call "$GAME" "getHandPieces(uint256,address)(uint8[3],bool[3])" 1 "$P1_ADDR" --rpc-url "$RPC_URL" >/dev/null 2>&1; then
+  echo "  [FAIL] getHandPieces must revert before future seed block is sealed [S-2]!"
+  exit 1
+fi
+echo "  [OK] Same-block seed grinding blocked (Seed not ready before future block) [S-2]"
+cast rpc evm_mine --rpc-url "$RPC_URL" >/dev/null
+cast rpc evm_mine --rpc-url "$RPC_URL" >/dev/null
+
 echo "[5/7] Simulating FULL 1v1 Mutual Crossfire (P1 <-> P2 fireSabotage) & anti-griefing guard [C-SC-1]..."
 node "$ROOT_DIR/scripts/e2e-pvp-combat-anvil.mjs" \
   "$RPC_URL" "$GAME" "$COMBAT" 1 "$P1_ADDR" "$P2_ADDR" "$SESSION_ADDR" "$SESSION_P2_ADDR"

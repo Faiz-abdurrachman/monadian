@@ -49,8 +49,8 @@ export const monadTestnet = defineChain({
 });
 
 export const CONTRACT_ADDRESSES = {
-  // Live Monad Testnet (Chain ID 10143) - Hardened v2 Contracts (C-1/H-1/L-1..L-7 + EIP-1153 ReentrancyGuardTransient)
-  combat: env.VITE_COMBAT_ADDRESS || '0x67d35782de37130f20f626b63438277628ce2fbd',
-  vault: env.VITE_VAULT_ADDRESS || '0x0711ff1b1ef052a8dd984512563d6d3430d7fae7',
-  game: env.VITE_GAME_ADDRESS || '0xb03d1552ac660b0690aca7ee05f39e94d7bacc1f',
+  // Live Monad Testnet (Chain ID 10143) - Hardened v3 Contracts ([S-1] Matchmaking Expiry + [S-2] Future-Block Seed + EIP-1153)
+  combat: env.VITE_COMBAT_ADDRESS || '0x613Fe298cC049Ae9804f428DEa5F69EECB7eB250',
+  vault: env.VITE_VAULT_ADDRESS || '0x1f6a61089672356738dc8f04769f736075df2273',
+  game: env.VITE_GAME_ADDRESS || '0x1DD7555e799785ff3943B4E791e87cbCf4BA415b',
 } as const;

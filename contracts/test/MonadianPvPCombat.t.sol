@@ -55,6 +55,7 @@ contract MonadianPvPCombatTest is Test {
 
         vm.prank(player2);
         game.joinRoundWithSession{value: 0.1 ether}(roundId, session2, expiry);
+        vm.roll(block.number + 2);
 
         assertEq(uint8(game.roundStatuses(roundId)), uint8(RoundStatus.ACTIVE));
     }
@@ -346,9 +347,10 @@ contract MonadianPvPCombatTest is Test {
         hGame.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         hGame.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Cari cycle yang menghasilkan DOT_1X1 (pieceId=0) di slot 0 untuk player2
-        bytes32 seed = hGame.roundSeeds(roundId);
+        bytes32 seed = hGame.getEffectiveSeed(roundId);
         uint16 dotCycle = 0;
         for (uint16 cyc = 0; cyc < 300; cyc++) {
             if (MonadianPieces.getDeterministicPiece(seed, player2, cyc, 0) == MonadianPieces.DOT_1X1) {
@@ -400,6 +402,7 @@ contract MonadianPvPCombatTest is Test {
         hGame.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         hGame.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Setup papan P2 sangat padat: hanya tersisa 1 petak kosong tunggal di bit 0 (0xFFFFFFFFFFFFFFFE)
         // dan P1 punya 30 mana untuk menutup petak terakhir tersebut!
@@ -451,6 +454,7 @@ contract MonadianPvPCombatTest is Test {
         hGame.joinRoundWithSession{value: 0.1 ether}(roundId, session1, expiry);
         vm.prank(player2);
         hGame.joinRoundWithSession{value: 0.1 ether}(roundId, session2, expiry);
+        vm.roll(block.number + 2);
     }
 
     function _popcount64(uint64 v) internal pure returns (uint8 c) {
@@ -513,7 +517,7 @@ contract MonadianPvPCombatTest is Test {
         (MonadianCombat c2, , MonadianGameCounterplayHarness hGame, uint256 roundId) = _setupHarness1v1(true);
 
         // Cari cycle dengan DOT_1X1 di slot 0 untuk player2
-        bytes32 seed = hGame.roundSeeds(roundId);
+        bytes32 seed = hGame.getEffectiveSeed(roundId);
         uint16 dotCycle = 0;
         for (uint16 cyc = 0; cyc < 300; cyc++) {
             if (MonadianPieces.getDeterministicPiece(seed, player2, cyc, 0) == MonadianPieces.DOT_1X1) {

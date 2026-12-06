@@ -7,6 +7,7 @@ interface IMonadianGame {
     event RoundCreated(uint256 indexed roundId, address indexed creator, uint16 maxPlayers, uint256 entryFee);
     event PlayerJoined(uint256 indexed roundId, address indexed player);
     event RoundStarted(uint256 indexed roundId, bytes32 seed, uint32 startTime);
+    event RoundSeedSealed(uint256 indexed roundId, bytes32 seed);
     event RoundCancelled(uint256 indexed roundId, address indexed cancelledBy);
     event SessionKeyAuthorized(uint256 indexed roundId, address indexed player, address indexed sessionKey, uint64 expiry);
     event SessionKeyRevoked(uint256 indexed roundId, address indexed player, address indexed sessionKey);
@@ -29,6 +30,7 @@ interface IMonadianGame {
     function claimTimeout(uint256 roundId, address target) external;
     function endRoundByTimer(uint256 roundId) external;
 
+    function getEffectiveSeed(uint256 roundId) external view returns (bytes32);
     function getPlayerState(uint256 roundId, address player) external view returns (PlayerState memory);
     function getHandPieces(uint256 roundId, address player) external view returns (uint8[3] memory pieces, bool[3] memory used);
 }

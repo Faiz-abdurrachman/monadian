@@ -230,6 +230,11 @@ export function countBoardBits(board: bigint): number {
 }
 
 function isDeterministicContractError(err: any): boolean {
+  const msg = String(err?.shortMessage || err?.message || err?.cause?.reason || '').toLowerCase();
+  if (msg.includes('seed not ready')) {
+    return false;
+  }
+
   const walked =
     typeof err?.walk === 'function'
       ? err.walk((e: any) => {
@@ -244,7 +249,6 @@ function isDeterministicContractError(err: any): boolean {
   if (walked) return true;
 
   const name = String(err?.name || err?.cause?.name || '');
-  const msg = String(err?.shortMessage || err?.message || '').toLowerCase();
   if (
     name.includes('ContractFunctionRevertedError') ||
     name.includes('ExecutionRevertedError') ||
@@ -264,6 +268,8 @@ function isDeterministicContractError(err: any): boolean {
     msg.includes('weapons disabled') ||
     msg.includes('insufficient mana') ||
     msg.includes('not in matchmaking') ||
+    msg.includes('matchmaking timed out') ||
+    msg.includes('not a participant') ||
     msg.includes('already joined') ||
     msg.includes('lobby is full') ||
     msg.includes('only creator') ||
@@ -805,17 +811,46 @@ export class SessionKeyManager {
     roundId: bigint,
     player: Address
   ): Promise<{ pieces: number[]; used: boolean[] }> {
-    const res = (await publicClient.readContract({
-      address: CONTRACT_ADDRESSES.game as Address,
-      abi: MonadianGameArtifact.abi,
-      functionName: 'getHandPieces',
-      args: [roundId, player],
-    })) as readonly [readonly (number | bigint)[], readonly boolean[]];
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        const res = (await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'getHandPieces',
+          args: [roundId, player],
+        })) as readonly [readonly (number | bigint)[], readonly boolean[]];
 
-    return {
-      pieces: Array.from(res[0]).map((n) => Number(n)),
-      used: Array.from(res[1]).map((b) => Boolean(b)),
-    };
+        return {
+          pieces: Array.from(res[0]).map((n) => Number(n)),
+          used: Array.from(res[1]).map((b) => Boolean(b)),
+        };
+      } catch (err: any) {
+        lastErr = err;
+        const msg = String(err?.shortMessage || err?.message || err?.cause?.reason || '').toLowerCase();
+        if (!msg.includes('seed not ready')) {
+          throw err;
+        }
+        if (attempt >= 1) {
+          // Jangan menunggu jika ronde bukan ACTIVE (mis. CANCELLED / MATCHMAKING)
+          const st = Number(
+            await publicClient
+              .readContract({
+                address: CONTRACT_ADDRESSES.game as Address,
+                abi: MonadianGameArtifact.abi,
+                functionName: 'roundStatuses',
+                args: [roundId],
+              })
+              .catch(() => 2)
+          );
+          if (st !== 2) {
+            throw err;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+    }
+    throw lastErr ?? new Error('Seed not ready');
   }
 
   public async getPlayerStateTyped(roundId: bigint, player: Address): Promise<OnChainPlayerState> {
