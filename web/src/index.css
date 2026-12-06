@@ -16,7 +16,6 @@
   font-family: 'Orbitron', monospace;
 }
 
-/* Custom glow utilities */
 .glow-purple {
   box-shadow: 0 0 15px rgba(131, 110, 249, 0.4);
 }
@@ -41,82 +40,60 @@
 }
 
 /* ========================================================================== */
-/* SAKURA KINETIC CLAY DESIGN SYSTEM (MotionSites x Monadian Candy Arcade)    */
+/* SAKURA KINETIC CLAY SYSTEM (Clean Studio Craft, Zero AI-Slop Fluff)        */
 /* ========================================================================== */
 
-/* Rounded 8x8-inspired architectural tile grid (Light Sakura Canvas) */
+/* Refined subtle 8x8 rounded architectural tile grid (Light Sakura Canvas) */
 .motion-tile-grid {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='68' height='68' viewBox='0 0 68 68'%3E%3Crect x='3' y='3' width='62' height='62' rx='16' fill='none' stroke='%23FF6B94' stroke-opacity='0.14' stroke-width='1.25'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='68' height='68' viewBox='0 0 68 68'%3E%3Crect x='3' y='3' width='62' height='62' rx='16' fill='none' stroke='%23FF6B94' stroke-opacity='0.095' stroke-width='1.15'/%3E%3C/svg%3E");
   background-size: 68px 68px;
 }
 
-/* Rounded architectural tile grid (Dark Velvet Berry Showcase Cards) */
+/* Architectural tile grid inside dark Velvet-Berry playground card */
 .motion-tile-grid-dark {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Crect x='2.5' y='2.5' width='51' height='51' rx='13' fill='none' stroke='%23FF6B9D' stroke-opacity='0.18' stroke-width='1.1'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Crect x='2.5' y='2.5' width='51' height='51' rx='13' fill='none' stroke='%23FF6B9D' stroke-opacity='0.14' stroke-width='1.05'/%3E%3C/svg%3E");
   background-size: 56px 56px;
 }
 
-/* Mouse-reactive kinetic spotlight layer (uses --mx / --my CSS custom props) */
+/* Mouse-reactive warm spotlight (CSS custom properties --mx / --my) */
 .motion-spotlight {
   background: radial-gradient(
-    460px circle at var(--mx, 50%) var(--my, 30%),
-    rgba(255, 77, 136, 0.16),
-    rgba(255, 190, 120, 0.08) 42%,
+    440px circle at var(--mx, 50%) var(--my, 28%),
+    rgba(255, 77, 136, 0.11),
+    rgba(255, 195, 135, 0.06) 44%,
     transparent 72%
   );
 }
 
-/* Kinetic gradient border badge (MotionSites radial mask technique) */
-.motion-gradient-pill {
-  position: relative;
-  isolation: isolate;
-}
-.motion-gradient-pill::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  padding: 1.5px;
-  background: linear-gradient(110deg, #FF3B7F, #FFB347, #A855F7, #38BDF8, #FF3B7F);
-  background-size: 260% 260%;
-  animation: gradientShift 5s ease infinite;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-}
-
-/* Kinetic animated gradient display text */
+/* Crisp warm crimson-berry display emphasis (restrained, non-rainbow) */
 .kinetic-gradient-text {
-  background-image: linear-gradient(105deg, #FF2E63 0%, #FF6B4A 32%, #A855F7 68%, #FF2E63 100%);
-  background-size: 220% 220%;
+  background-image: linear-gradient(110deg, #FF2E63 0%, #E11D48 48%, #9D174D 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: gradientShift 5.5s ease infinite;
 }
 
-/* Soft Claymorphic Card Surface (Light Sakura) */
+/* Tactile Clay Card Surface (Light) */
 .clay-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 246, 249, 0.92) 100%);
-  border: 2px solid #FFD4E2;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 248, 250, 0.94) 100%);
+  border: 1.5px solid #FBCFE0;
   box-shadow:
-    0 18px 45px rgba(255, 92, 138, 0.16),
-    0 4px 0 rgba(252, 200, 218, 0.7),
-    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+    0 14px 36px rgba(36, 16, 34, 0.06),
+    0 3px 0 rgba(250, 206, 222, 0.75),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
 }
 
-/* Dramatic Velvet-Berry Showcase Card (High-contrast MotionSites nod) */
+/* High-Contrast Velvet-Berry Showcase Surface */
 .clay-card-velvet {
-  background: radial-gradient(circle at 20% 0%, #34112B 0%, #1B0917 58%, #130611 100%);
-  border: 2px solid rgba(255, 117, 160, 0.34);
+  background: radial-gradient(circle at 20% 0%, #301129 0%, #1B0917 60%, #140712 100%);
+  border: 1.5px solid rgba(255, 130, 170, 0.28);
   box-shadow:
-    0 22px 54px rgba(36, 10, 28, 0.28),
-    0 5px 0 rgba(48, 15, 39, 0.85),
-    inset 0 1px 0 rgba(255, 180, 210, 0.28);
+    0 20px 48px rgba(36, 10, 28, 0.22),
+    0 4px 0 rgba(48, 15, 39, 0.8),
+    inset 0 1px 0 rgba(255, 195, 220, 0.22);
 }
 
-/* Glossy hover shine sweep on primary 3D buttons & ready weapons */
+/* Glossy angled light sweep on primary 3D buttons & ready weapons */
 .shine-sweep {
   position: relative;
   overflow: hidden;
@@ -131,86 +108,75 @@
   background: linear-gradient(
     115deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.38) 50%,
+    rgba(255, 255, 255, 0.34) 50%,
     transparent 100%
   );
   transform: skewX(-18deg);
   pointer-events: none;
-  transition: left 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: left 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .shine-sweep:hover::after {
   left: 135%;
 }
 
-/* Tactile Candy Hover Lift */
+/* Tactile hover lift */
 .candy-hover {
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 220ms ease;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease;
 }
 .candy-hover:hover {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
 }
 .candy-hover:active {
   transform: translateY(1px) scale(0.985);
 }
 
 /* Keyframes */
-@keyframes gradientShift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
 @keyframes floatGentle {
   0%, 100% { transform: translateY(0px) rotate(0deg); }
-  50% { transform: translateY(-9px) rotate(1.5deg); }
+  50% { transform: translateY(-8px) rotate(1.2deg); }
 }
 
 @keyframes floatOrbitA {
-  0%, 100% { transform: translate(0px, 0px) rotate(-6deg); }
-  50% { transform: translate(6px, -12px) rotate(5deg); }
+  0%, 100% { transform: translate(0px, 0px) rotate(-5deg); }
+  50% { transform: translate(5px, -10px) rotate(4deg); }
 }
 
 @keyframes floatOrbitB {
-  0%, 100% { transform: translate(0px, 0px) rotate(7deg); }
-  50% { transform: translate(-8px, -10px) rotate(-5deg); }
+  0%, 100% { transform: translate(0px, 0px) rotate(6deg); }
+  50% { transform: translate(-6px, -8px) rotate(-4deg); }
 }
 
 @keyframes floatOrbitC {
   0%, 100% { transform: translate(0px, 0px) rotate(-3deg); }
-  50% { transform: translate(5px, 10px) rotate(7deg); }
+  50% { transform: translate(4px, 8px) rotate(5deg); }
 }
 
 @keyframes bunnySquish {
   0% { transform: scale(1, 1) translateY(0); }
-  25% { transform: scale(1.12, 0.86) translateY(8px); }
-  55% { transform: scale(0.93, 1.09) translateY(-14px) rotate(-2deg); }
-  80% { transform: scale(1.04, 0.97) translateY(2px) rotate(1deg); }
+  25% { transform: scale(1.11, 0.87) translateY(7px); }
+  55% { transform: scale(0.94, 1.08) translateY(-12px) rotate(-2deg); }
+  80% { transform: scale(1.03, 0.98) translateY(2px) rotate(1deg); }
   100% { transform: scale(1, 1) translateY(0) rotate(0deg); }
 }
 
 @keyframes earWiggleLeft {
   0%, 100% { transform: rotate(-4deg); }
-  50% { transform: rotate(-11deg); }
+  50% { transform: rotate(-10deg); }
 }
 
 @keyframes earWiggleRight {
   0%, 100% { transform: rotate(4deg); }
-  50% { transform: rotate(11deg); }
-}
-
-@keyframes marqueeGlide {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
+  50% { transform: rotate(10deg); }
 }
 
 @keyframes modalSpringIn {
   0% {
     opacity: 0;
-    transform: scale(0.9) translateY(16px);
+    transform: scale(0.92) translateY(14px);
   }
   65% {
     opacity: 1;
-    transform: scale(1.02) translateY(-2px);
+    transform: scale(1.015) translateY(-2px);
   }
   100% {
     opacity: 1;
@@ -226,26 +192,26 @@
 @keyframes popScoreFloat {
   0% {
     opacity: 0;
-    transform: translate(-50%, 6px) scale(0.7);
+    transform: translate(-50%, 6px) scale(0.75);
   }
   25% {
     opacity: 1;
-    transform: translate(-50%, -6px) scale(1.12);
+    transform: translate(-50%, -6px) scale(1.1);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -34px) scale(0.95);
+    transform: translate(-50%, -30px) scale(0.95);
   }
 }
 
 @keyframes speechPop {
   0% {
     opacity: 0;
-    transform: scale(0.75) translateY(8px);
+    transform: scale(0.82) translateY(6px);
   }
   65% {
     opacity: 1;
-    transform: scale(1.05) translateY(-2px);
+    transform: scale(1.03) translateY(-1px);
   }
   100% {
     opacity: 1;
@@ -254,43 +220,37 @@
 }
 
 .animate-float-gentle {
-  animation: floatGentle 4.6s ease-in-out infinite;
+  animation: floatGentle 4.8s ease-in-out infinite;
 }
 .animate-orbit-a {
-  animation: floatOrbitA 5.2s ease-in-out infinite;
+  animation: floatOrbitA 5.4s ease-in-out infinite;
 }
 .animate-orbit-b {
-  animation: floatOrbitB 6s ease-in-out infinite;
+  animation: floatOrbitB 6.2s ease-in-out infinite;
 }
 .animate-orbit-c {
-  animation: floatOrbitC 5.6s ease-in-out infinite;
+  animation: floatOrbitC 5.8s ease-in-out infinite;
 }
 .animate-bunny-squish {
-  animation: bunnySquish 0.52s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: bunnySquish 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .animate-ear-left {
-  animation: earWiggleLeft 2.8s ease-in-out infinite;
+  animation: earWiggleLeft 3s ease-in-out infinite;
 }
 .animate-ear-right {
-  animation: earWiggleRight 2.8s ease-in-out infinite;
-}
-.animate-marquee {
-  animation: marqueeGlide 26s linear infinite;
-}
-.animate-marquee:hover {
-  animation-play-state: paused;
+  animation: earWiggleRight 3s ease-in-out infinite;
 }
 .animate-modal-pop {
-  animation: modalSpringIn 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: modalSpringIn 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .animate-fadeIn {
-  animation: fadeInSoft 180ms ease-out forwards;
+  animation: fadeInSoft 170ms ease-out forwards;
 }
 .animate-pop-score {
-  animation: popScoreFloat 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: popScoreFloat 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .animate-speech-pop {
-  animation: speechPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: speechPop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
 /* ========================================================================== */
@@ -407,10 +367,7 @@
   .animate-orbit-b,
   .animate-orbit-c,
   .animate-ear-left,
-  .animate-ear-right,
-  .animate-marquee,
-  .kinetic-gradient-text,
-  .motion-gradient-pill::before {
+  .animate-ear-right {
     animation: none !important;
   }
   .candy-hover:hover {

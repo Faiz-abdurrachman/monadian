@@ -1,7 +1,12 @@
 import React from 'react';
 import { CombatAttack } from '../engine/combatEngine';
-import { Zap, Skull, Snowflake } from 'lucide-react';
 import { useLanguage } from '../locales/LanguageContext';
+import {
+  BlossomPetalIcon,
+  ToxicCubeIcon,
+  FrostShardIcon,
+  GlitchGemIcon,
+} from './MonadianIcons';
 
 interface IncomingAttackBannerProps {
   pendingAttacks: CombatAttack[];
@@ -19,21 +24,21 @@ export const IncomingAttackBanner: React.FC<IncomingAttackBannerProps> = ({
     switch (latest.type) {
       case 'blossom':
         return {
-          icon: <span className="text-sm animate-bounce">🌸</span>,
+          icon: <BlossomPetalIcon className="w-4 h-4 text-[#FF4D6D]" />,
           title: `BLOSSOM STRIKE: ${latest.senderName}`,
-          desc: `Diserang ${latest.senderName}! Blok sabotase tertanam!`,
+          desc: `Diserang ${latest.senderName}! Blok sabotase tertanam.`,
           bg: 'bg-[#FFF0F4] border-2 border-[#FF758F] text-[#881337] shadow-[0_4px_15px_rgba(255,92,122,0.25)]',
         };
       case 'toxic':
         return {
-          icon: <Skull className="w-3.5 h-3.5 text-rose-500 animate-bounce" />,
+          icon: <ToxicCubeIcon className="w-4 h-4 text-rose-600" />,
           title: `${t.weapons.toxicName}: ${latest.senderName}`,
           desc: t.combat.toxicAlert(latest.senderName),
           bg: 'bg-[#FFF0F5] border-2 border-rose-300 text-rose-900 shadow-[0_4px_15px_rgba(244,63,94,0.2)]',
         };
       case 'frost':
         return {
-          icon: <Snowflake className="w-3.5 h-3.5 text-indigo-500 animate-spin" />,
+          icon: <FrostShardIcon className="w-4 h-4 text-indigo-600" />,
           title: `${t.weapons.frostName}: ${latest.senderName}`,
           desc: t.combat.frostAlert(latest.senderName),
           bg: 'bg-[#EFF6FF] border-2 border-indigo-300 text-indigo-900 shadow-[0_4px_15px_rgba(99,102,241,0.2)]',
@@ -41,7 +46,7 @@ export const IncomingAttackBanner: React.FC<IncomingAttackBannerProps> = ({
       case 'glitch':
       default:
         return {
-          icon: <Zap className="w-3.5 h-3.5 text-[#0369A1] animate-pulse" />,
+          icon: <GlitchGemIcon className="w-4 h-4 text-[#0369A1]" />,
           title: `${t.weapons.glitchName}: ${latest.senderName}`,
           desc: t.combat.glitchAlert(latest.senderName),
           bg: 'bg-[#F0F9FF] border-2 border-sky-300 text-sky-900 shadow-[0_4px_15px_rgba(14,165,233,0.2)]',

@@ -1,5 +1,6 @@
 import { useRef, forwardRef, useImperativeHandle } from 'react';
 import { isBitSet } from '../engine/bitwise';
+import { FrostShardIcon, BlossomPetalIcon, PopBurstIcon } from './MonadianIcons';
 
 export interface Board3DHandle {
   getGridCoordsAt: (clientX: number, clientY: number) => { x: number; y: number } | null;
@@ -242,7 +243,7 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                   }`}
                 >
                   <div className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white/80 absolute top-1 right-1" />
-                  <span className="text-[10px]">❄️</span>
+                  <FrostShardIcon className="w-3.5 h-3.5 text-sky-900/80" />
                 </div>
               );
             }
@@ -261,16 +262,16 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                     <div className="w-2 h-2 rounded-full bg-white absolute top-1 right-1 animate-ping" />
                   </div>
                   <span
-                    className="absolute -top-1 -left-1 text-[12px] animate-[sparkleFloat_420ms_ease-out_forwards] pointer-events-none select-none z-30"
+                    className="absolute -top-1 -left-1 text-[#FF4D6D] animate-[sparkleFloat_420ms_ease-out_forwards] pointer-events-none select-none z-30"
                     style={{ '--tw-tx': '-20px', '--tw-ty': '-20px' } as any}
                   >
-                    🌸
+                    <BlossomPetalIcon className="w-3.5 h-3.5" />
                   </span>
                   <span
-                    className="absolute -bottom-1 -right-1 text-[11px] animate-[sparkleFloat_420ms_ease-out_forwards] pointer-events-none select-none z-30"
+                    className="absolute -bottom-1 -right-1 text-[#FBBF24] animate-[sparkleFloat_420ms_ease-out_forwards] pointer-events-none select-none z-30"
                     style={{ '--tw-tx': '20px', '--tw-ty': '20px' } as any}
                   >
-                    ✨
+                    <PopBurstIcon className="w-3 h-3" />
                   </span>
                 </div>
               );

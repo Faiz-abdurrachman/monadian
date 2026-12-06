@@ -2,6 +2,12 @@ import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { RotateCcw, Home, Share2, Award, CheckCircle, ExternalLink, Loader2 } from 'lucide-react';
 import { useLanguage } from '../locales/LanguageContext';
+import {
+  TrophyBadgeIcon,
+  PrizeCoinIcon,
+  ComboHeartIcon,
+  ManaBoltIcon,
+} from './MonadianIcons';
 
 interface GameOverModalProps {
   isWinner: boolean;
@@ -82,19 +88,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   };
 
   const twitterUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(
-    `Saya baru saja mencetak skor ${score.toLocaleString()} di Monadian - 100% On-Chain Puzzle Royale di Monad! ⚡🌸 #Monad #Monadian`
+    `Saya baru saja mencetak skor ${score.toLocaleString()} di Monadian - On-Chain Puzzle Royale di Monad! #Monad #Monadian`
   )}`;
 
   const hasSweepableGas = Number(sessionBalanceMon || '0') > 0.003 && !!onSweepSessionGas;
-
-  const formatMonPrize = (val: number) =>
-    val > 0 ? Number(val.toFixed(4)).toString() : '0';
+  const formatMonPrize = (val: number) => (val > 0 ? Number(val.toFixed(4)).toString() : '0');
   const canClaimPrize = Boolean(onClaimPrize) && prizeMon > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#241022]/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn font-quicksand select-none">
       <div className="relative w-full max-w-[350px] sm:max-w-[375px] flex flex-col items-center animate-modal-pop">
-        {/* TOP ANIMATED BUNNY EARS */}
+        {/* TOP BUNNY EARS */}
         <div className="absolute -top-6 left-0 right-0 flex items-center justify-center gap-6 pointer-events-none z-0">
           <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-left origin-bottom">
             <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/55" />
@@ -104,38 +108,38 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
         </div>
 
-        {/* Main Clay Card */}
-        <div className="clay-card relative z-10 w-full rounded-[38px] sm:rounded-[42px] pt-8 pb-7 px-6 sm:pt-9 sm:pb-8 sm:px-7 flex flex-col items-center text-center text-[#241022]">
-          {/* Header Title */}
+        <div className="clay-card relative z-10 w-full rounded-[34px] sm:rounded-[38px] pt-8 pb-7 px-6 sm:pt-9 sm:pb-8 sm:px-7 flex flex-col items-center text-center text-[#241022]">
           <h2
             className={`font-fredoka font-bold text-[28px] sm:text-[31px] tracking-tight uppercase leading-none mb-1.5 ${
               isWinner ? 'kinetic-gradient-text' : 'text-[#241022]'
             }`}
           >
-            {isWinner ? 'VICTORY ROYALE!' : 'GAME OVER'}
+            {isWinner ? 'VICTORY ROYALE' : 'GAME OVER'}
           </h2>
-          <p className="text-xs font-bold text-[#795B6B] mb-3.5">
-            {isWinner
-              ? '🏆 Juara 1 Turnamen on-chain Monad!'
-              : `${playerName || 'Pemain'} • Peringkat #${rank} / ${maxPlayers}`}
+          <p className="text-xs font-bold text-[#795B6B] mb-3.5 inline-flex items-center gap-1.5">
+            {isWinner ? (
+              <>
+                <TrophyBadgeIcon className="w-4 h-4" />
+                <span>{language === 'id' ? 'Juara 1 Turnamen Monad' : '1st Place Monad Champion'}</span>
+              </>
+            ) : (
+              <span>{`${playerName || 'Pemain'} • Peringkat #${rank} / ${maxPlayers}`}</span>
+            )}
           </p>
 
           {/* Stats Pill Row */}
           <div className="flex items-center justify-center gap-2 sm:gap-2.5 w-full mb-3.5">
-            <div className="flex-1 bg-[#FFEBF1] border border-[#FCD2DF] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-2xs">
+            <div className="flex-1 bg-[#FFF0F4] border border-[#FBCFE0] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5">
               <span className="text-[10px] sm:text-[11px] font-comfortaa font-bold uppercase tracking-wider text-[#795B6B]">
                 SCORE
               </span>
-              <span className="font-comfortaa font-extrabold text-sm sm:text-base text-[#FF3366] tracking-tight">
+              <span className="font-comfortaa font-extrabold text-sm sm:text-base text-[#E11D48] tracking-tight">
                 {score.toLocaleString()}
               </span>
             </div>
 
-            <div className="flex-1 bg-[#FEF9C3] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-2xs">
-              <span className="text-[10px] sm:text-[11px] font-comfortaa font-bold uppercase tracking-wider text-[#B45309] flex items-center gap-0.5">
-                <span>🥕</span>
-                <span>HADIAH</span>
-              </span>
+            <div className="flex-1 bg-[#FEF9C3] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5">
+              <PrizeCoinIcon className="w-4 h-4 flex-shrink-0" />
               <span className="font-comfortaa font-extrabold text-xs sm:text-sm text-[#241022] tracking-tight truncate">
                 {prizeMon > 0 ? `+${formatMonPrize(prizeMon)} MON` : '0 MON'}
               </span>
@@ -144,31 +148,35 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
           {/* Secondary Stats Grid */}
           <div className="w-full grid grid-cols-2 gap-2 mb-3 text-left">
-            <div className="p-2.5 bg-white/90 rounded-[18px] border border-[#FEDCE6] shadow-2xs">
-              <span className="text-[10px] font-comfortaa font-bold text-[#795B6B] block">
-                💖 Kombo Terbaik
+            <div className="p-2.5 bg-white rounded-[18px] border border-[#FBCFE0]">
+              <span className="text-[10px] font-comfortaa font-bold text-[#795B6B] inline-flex items-center gap-1">
+                <ComboHeartIcon className="w-3.5 h-3.5" />
+                <span>{language === 'id' ? 'Kombo Terbaik' : 'Best Combo'}</span>
               </span>
               <span className="font-comfortaa font-extrabold text-sm text-[#241022] mt-0.5 block">
                 {maxCombo}x Combo
               </span>
             </div>
-            <div className="p-2.5 bg-white/90 rounded-[18px] border border-[#FEDCE6] shadow-2xs">
-              <span className="text-[10px] font-comfortaa font-bold text-[#795B6B] block">
-                ⚡ Sabotase Keluar
+            <div className="p-2.5 bg-white rounded-[18px] border border-[#FBCFE0]">
+              <span className="text-[10px] font-comfortaa font-bold text-[#795B6B] inline-flex items-center gap-1">
+                <ManaBoltIcon className="w-3.5 h-3.5 text-[#E11D48]" />
+                <span>{language === 'id' ? 'Sabotase Keluar' : 'Attacks Fired'}</span>
               </span>
               <span className="font-comfortaa font-extrabold text-sm text-[#241022] mt-0.5 block">
-                {sabotageCount} Serangan
+                {sabotageCount} {language === 'id' ? 'Serangan' : 'Hits'}
               </span>
             </div>
           </div>
 
-          {/* Monad Finality Badge */}
-          <div className="w-full py-1 px-3 rounded-full bg-pink-50 border border-pink-200 flex items-center justify-between text-[10px] font-comfortaa font-bold text-[#795B6B] mb-4">
-            <span>⚡ Monad Sub-Second Finality</span>
-            <span className="text-[#FF4D6D] font-extrabold">0.3s BLOCK</span>
+          {/* Monad Finality Info */}
+          <div className="w-full py-1.5 px-3 rounded-full bg-[#FFF0F4] border border-[#FBCFE0] flex items-center justify-between text-[10px] font-comfortaa font-bold text-[#795B6B] mb-4">
+            <span className="inline-flex items-center gap-1">
+              <ManaBoltIcon className="w-3 h-3 text-[#E11D48]" />
+              <span>Monad Finality</span>
+            </span>
+            <span className="text-[#E11D48] font-extrabold font-mono">0.3s BLOCK</span>
           </div>
 
-          {/* ACTION BUTTONS */}
           {canClaimPrize ? (
             <>
               {!claimedTx ? (
@@ -177,7 +185,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   data-claim-prize-btn
                   onClick={handleClaim}
                   disabled={isClaiming}
-                  className="shine-sweep w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#F59E0B] text-[#78350F] border-b-[6px] border-[#B45309] shadow-[0_14px_30px_rgba(245,158,11,0.42)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase mb-3 select-none disabled:opacity-75"
+                  className="shine-sweep w-full h-14 sm:h-[56px] rounded-[22px] bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#F59E0B] text-[#78350F] border-b-[5px] border-[#B45309] shadow-[0_12px_26px_rgba(245,158,11,0.36)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase mb-3 select-none disabled:opacity-75"
                 >
                   {isClaiming ? (
                     <>
@@ -186,7 +194,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     </>
                   ) : (
                     <>
-                      <Award className="w-6 h-6 fill-[#78350F]" />
+                      <Award className="w-5 h-5 fill-[#78350F]" />
                       <span>
                         {language === 'id'
                           ? `KLAIM HADIAH (+${formatMonPrize(prizeMon)} MON)`
@@ -196,10 +204,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   )}
                 </button>
               ) : (
-                <div className="w-full p-3 rounded-[20px] bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-comfortaa font-bold mb-3 flex flex-col items-center gap-1 shadow-xs">
+                <div className="w-full p-3 rounded-[20px] bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-comfortaa font-bold mb-3 flex flex-col items-center gap-1">
                   <span className="flex items-center gap-1.5 text-emerald-700">
                     <CheckCircle className="w-4 h-4 text-emerald-600" />
-                    <span>{language === 'id' ? 'Hadiah Berhasil Diklaim ke Dompet!' : 'Prize Claimed to Wallet!'}</span>
+                    <span>{language === 'id' ? 'Hadiah Berhasil Diklaim ke Dompet' : 'Prize Claimed to Wallet'}</span>
                   </span>
                   <a
                     href={`https://testnet.monadvision.com/tx/${claimedTx}`}
@@ -223,7 +231,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <button
                   type="button"
                   onClick={onBackToLobby}
-                  className="w-full py-2.5 rounded-full bg-[#FFF0F4] hover:bg-pink-100 border border-[#FCD2DF] text-[#A12D4C] font-comfortaa font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none mb-2"
+                  className="w-full py-2.5 rounded-full bg-[#FFF0F4] hover:bg-pink-100 border border-[#FBCFE0] text-[#9D174D] font-comfortaa font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none mb-2"
                 >
                   <Home className="w-4 h-4 stroke-[2.2]" />
                   <span>{language === 'id' ? 'KEMBALI KE LOBI UTAMA' : 'RETURN TO MAIN LOBBY'}</span>
@@ -235,7 +243,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <button
                 type="button"
                 onClick={onRestart}
-                className="shine-sweep w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#FF5E7C] via-[#FF3B66] to-[#E11D48] text-white border-b-[6px] border-[#B9123B] shadow-[0_14px_30px_rgba(255,59,102,0.4)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-lg sm:text-xl tracking-wider uppercase mb-3 select-none"
+                className="shine-sweep w-full h-14 sm:h-[56px] rounded-[22px] bg-gradient-to-r from-[#FF5577] via-[#FF3B66] to-[#E11D48] text-white border-b-[5px] border-[#A81136] shadow-[0_12px_26px_rgba(225,29,72,0.34)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-lg tracking-wider uppercase mb-3 select-none"
               >
                 <RotateCcw className="w-5 h-5 stroke-[2.5]" />
                 <span>{language === 'id' ? 'MAIN LAGI' : 'PLAY AGAIN'}</span>
@@ -245,41 +253,42 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <button
                   type="button"
                   onClick={onBackToLobby}
-                  className="text-[#4A2E3B] hover:text-[#FF4D6D] font-comfortaa font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none py-1 mb-1"
+                  className="text-[#4A2E3B] hover:text-[#E11D48] font-comfortaa font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none py-1 mb-1"
                 >
                   <Home className="w-4 h-4 stroke-[2.2]" />
-                  <span>{language === 'id' ? 'KEMBALI KE LOBI' : 'HOP TO MENU'}</span>
+                  <span>{language === 'id' ? 'KEMBALI KE LOBI' : 'BACK TO LOBBY'}</span>
                 </button>
               )}
             </>
           )}
 
-          {/* Sweep leftover Session Key gas back to main wallet */}
           {hasSweepableGas && (
             <button
               type="button"
               onClick={onSweepSessionGas}
               disabled={isSweepingGas}
-              className="w-full py-2 mt-1 mb-1 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-comfortaa font-bold text-slate-600 cursor-pointer disabled:opacity-60"
+              className="w-full py-2 mt-1 mb-1 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-comfortaa font-bold text-slate-700 cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1"
             >
-              {isSweepingGas
-                ? language === 'id'
-                  ? 'Menarik sisa gas...'
-                  : 'Sweeping gas...'
-                : language === 'id'
-                ? `↩ Tarik Sisa Gas Session (${Number(sessionBalanceMon).toFixed(4)} MON)`
-                : `↩ Sweep Session Gas (${Number(sessionBalanceMon).toFixed(4)} MON)`}
+              <RotateCcw className="w-3 h-3" />
+              <span>
+                {isSweepingGas
+                  ? language === 'id'
+                    ? 'Menarik sisa gas...'
+                    : 'Sweeping gas...'
+                  : language === 'id'
+                  ? `Tarik Sisa Gas Session (${Number(sessionBalanceMon).toFixed(4)} MON)`
+                  : `Sweep Session Gas (${Number(sessionBalanceMon).toFixed(4)} MON)`}
+              </span>
             </button>
           )}
 
-          {/* Share to X */}
           <a
             href={twitterUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[10px] font-comfortaa font-bold text-[#FF5C7A] hover:underline flex items-center gap-1 mt-1 cursor-pointer"
+            className="text-[10px] font-comfortaa font-bold text-[#E11D48] hover:underline flex items-center gap-1 mt-1 cursor-pointer"
           >
-            <Share2 className="w-3 h-3 text-[#FF5C7A]" />
+            <Share2 className="w-3 h-3 text-[#E11D48]" />
             <span>Bagikan ke X (Twitter)</span>
           </a>
         </div>

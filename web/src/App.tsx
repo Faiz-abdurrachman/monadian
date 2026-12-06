@@ -14,6 +14,19 @@ import { HostArenaView } from './components/HostArenaView';
 import { CameraQrScannerModal } from './components/CameraQrScannerModal';
 import { FaucetModal } from './components/FaucetModal';
 import { AmbientPlayStage } from './components/AmbientPlayStage';
+import {
+  TrophyBadgeIcon,
+  BlossomPetalIcon,
+  KoSkullIcon,
+  FrostShardIcon,
+  ToxicCubeIcon,
+  GlitchGemIcon,
+  ManaBoltIcon,
+  StarScoreIcon,
+  SpectateEyeIcon,
+  ZenRingIcon,
+  FinishFlagIcon,
+} from './components/MonadianIcons';
 import { formatEther, type Address } from 'viem';
 import {
   CombatAttack,
@@ -2577,8 +2590,8 @@ export function App() {
                 </button>
 
                 {/* Center: Best Score Trophy Pill */}
-                <div className="h-10 sm:h-11 px-4 sm:px-5 rounded-full bg-white border border-[#FFD8E3] shadow-xs flex items-center gap-1.5 select-none">
-                  <span className="text-sm sm:text-base">🏆</span>
+                <div className="h-10 sm:h-11 px-4 sm:px-5 rounded-full bg-white border border-[#FBCFE0] shadow-xs flex items-center gap-1.5 select-none">
+                  <TrophyBadgeIcon className="w-4 h-4 flex-shrink-0" />
                   <span className="font-comfortaa font-bold text-xs uppercase tracking-wider text-[#FF5C7A]">
                     BEST
                   </span>
@@ -2599,7 +2612,7 @@ export function App() {
               </div>
 
               {/* ============================================================ */}
-              {/* 2. BIG SCORE DISPLAY (Figma Exact)                           */}
+              {/* 2. BIG SCORE DISPLAY                                         */}
               {/* ============================================================ */}
               <div className="flex-shrink-0 w-full text-center mt-1 mb-1 sm:mt-1.5 sm:mb-1.5 select-none">
                 <span className="font-comfortaa font-bold text-[38px] sm:text-[44px] text-[#421727] tracking-tight leading-none block">
@@ -2611,12 +2624,12 @@ export function App() {
               {/* 3. SUB-HEADER: BLOSSOM COMBO PILL (Solo) or PLAYER CHIPS (PVP) */}
               {/* ============================================================ */}
               {!activeArenaConfig ? (
-                /* SOLO MODE: Dynamic Blossom Combo Toast (Only pops up on active line blast / combo) */
+                /* SOLO MODE: Dynamic Blossom Combo Toast */
                 <div className="flex-shrink-0 w-full h-9 sm:h-10 flex items-center justify-center mb-1 select-none">
                   {comboNotification ? (
                     <div className="h-9 sm:h-10 px-4 rounded-full bg-gradient-to-r from-[#FF5C7A] via-[#FF758F] to-[#FBBF24] shadow-[0_4px_16px_rgba(255,92,122,0.35)] flex items-center justify-between gap-3 text-white animate-bounce">
                       <span className="font-comfortaa font-black text-xs sm:text-sm tracking-wide flex items-center gap-1.5 drop-shadow-xs">
-                        <span>🌸</span>
+                        <BlossomPetalIcon className="w-4 h-4 text-white" />
                         <span>
                           {comboNotification.streak > 1
                             ? `BLOSSOM COMBO X${comboNotification.streak}!`
@@ -2624,18 +2637,16 @@ export function App() {
                         </span>
                       </span>
                       <span className="bg-[#FEF08A] text-[#854D0E] font-comfortaa font-bold text-[11px] sm:text-xs px-2.5 py-0.5 rounded-full shadow-xs">
-                        +{comboNotification.bonus} ✨
+                        +{comboNotification.bonus}
                       </span>
                     </div>
                   ) : (
-                    /* Subtle minimal spacer keeping the board layout stable without clutter */
                     <div className="h-1.5 w-12 rounded-full bg-[#FFD8E3]/40" />
                   )}
                 </div>
               ) : (
-                /* PVP BATTLE MODE: Horizontal Player Chips (P1, P2 [Active], P3, P4...) + Multi-Weapon Dock */
+                /* PVP BATTLE MODE: Horizontal Player Chips + Multi-Weapon Dock */
                 <div className="flex-shrink-0 w-full flex flex-col items-center mb-1 sm:mb-1.5">
-                  {/* Player Chips Carousel with Live Progress %, Score & Sabotage Indicators */}
                   <div className="w-full overflow-x-auto scrollbar-none py-1 px-1">
                     <div className="flex items-center gap-1.5 sm:gap-2 w-max mx-auto px-1">
                       {/* P1 (Me / Host) */}
@@ -2650,11 +2661,18 @@ export function App() {
                       >
                         <span className="font-bold text-[11px] sm:text-xs leading-none">P1</span>
                         <span
-                          className={`text-[9px] font-extrabold leading-none mt-0.5 ${
+                          className={`text-[9px] font-extrabold leading-none mt-0.5 inline-flex items-center gap-0.5 ${
                             isSelfEliminated ? 'text-rose-500' : 'text-emerald-600'
                           }`}
                         >
-                          {isSelfEliminated ? '💀 KO' : `${getPlayerFillPercent(effectiveCollisionBoard)}%`}
+                          {isSelfEliminated ? (
+                            <>
+                              <KoSkullIcon className="w-2.5 h-2.5" />
+                              <span>KO</span>
+                            </>
+                          ) : (
+                            `${getPlayerFillPercent(effectiveCollisionBoard)}%`
+                          )}
                         </span>
                       </div>
 
@@ -2688,14 +2706,20 @@ export function App() {
                               {isAlive && opp.sabotaged && (
                                 <span
                                   data-rival-sabotaged="true"
-                                  className="text-[9px] leading-none"
+                                  className="inline-flex items-center"
                                 >
-                                  {opp.pendingFrostActive ? '❄️' : (opp.pendingToxicCharges ?? 0) > 0 ? '☠️' : '⚡'}
+                                  {opp.pendingFrostActive ? (
+                                    <FrostShardIcon className="w-2.5 h-2.5 text-sky-600" />
+                                  ) : (opp.pendingToxicCharges ?? 0) > 0 ? (
+                                    <ToxicCubeIcon className="w-2.5 h-2.5 text-fuchsia-600" />
+                                  ) : (
+                                    <ManaBoltIcon className="w-2.5 h-2.5 text-amber-500" />
+                                  )}
                                 </span>
                               )}
                             </span>
                             <span
-                              className={`text-[9px] font-extrabold leading-none mt-0.5 ${
+                              className={`text-[9px] font-extrabold leading-none mt-0.5 inline-flex items-center gap-0.5 ${
                                 !isAlive
                                   ? 'text-gray-400'
                                   : opp.boardFillPercent >= 80
@@ -2703,7 +2727,19 @@ export function App() {
                                   : 'text-[#795B6B]'
                               }`}
                             >
-                              {isAlive ? `${opp.boardFillPercent}% • ⭐${opp.score ?? 0}` : '💀 KO'}
+                              {isAlive ? (
+                                <>
+                                  <span>{opp.boardFillPercent}%</span>
+                                  <span>•</span>
+                                  <StarScoreIcon className="w-2.5 h-2.5" />
+                                  <span>{opp.score ?? 0}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <KoSkullIcon className="w-2.5 h-2.5" />
+                                  <span>KO</span>
+                                </>
+                              )}
                             </span>
                           </button>
                         );
@@ -2711,33 +2747,33 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Battleground Spectating Banner when eliminated mid-match while round still ACTIVE (FE-C2) */}
+                  {/* Battleground Spectating Banner when eliminated mid-match while round still ACTIVE */}
                   {isSelfEliminated && (
                     <div
                       data-spectating-banner="true"
                       className="w-full max-w-[355px] px-3 py-1.5 mt-0.5 rounded-2xl bg-slate-800 text-white border border-slate-600 text-[10px] font-comfortaa font-bold flex items-center justify-center gap-1.5 shadow-sm"
                     >
-                      <span>👁️</span>
+                      <SpectateEyeIcon className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" />
                       <span>
                         {language === 'id'
-                          ? `TERELIMINASI${selfFinishRank > 0 ? ` (Peringkat #${selfFinishRank})` : ''} — Menonton sisa pertarungan on-chain...`
-                          : `ELIMINATED${selfFinishRank > 0 ? ` (Rank #${selfFinishRank})` : ''} — Spectating remaining on-chain battle...`}
+                          ? `TERELIMINASI${selfFinishRank > 0 ? ` (Peringkat #${selfFinishRank})` : ''} • Menonton sisa pertarungan on-chain...`
+                          : `ELIMINATED${selfFinishRank > 0 ? ` (Rank #${selfFinishRank})` : ''} • Spectating remaining on-chain battle...`}
                       </span>
                     </div>
                   )}
 
-                  {/* 3-WEAPON MULTI-WEAPON TACTICAL DOCK (Glitch 30 / Toxic 60 / Frost 100) / Mana Energy Bar / Zen Mode */}
+                  {/* 3-WEAPON MULTI-WEAPON TACTICAL DOCK */}
                   <div className="w-full px-2 mt-0.5 flex flex-col items-center gap-1">
                     {!roundWeaponsEnabled ? (
                       <div
                         data-zen-mode-pill="true"
                         className="w-full max-w-[355px] h-8 rounded-[16px] bg-emerald-50 border border-emerald-200 px-3 flex items-center justify-center gap-1.5 text-[10px] font-comfortaa font-extrabold text-emerald-700 select-none"
                       >
-                        <span>🧘</span>
+                        <ZenRingIcon className="w-3.5 h-3.5 flex-shrink-0" />
                         <span>
                           {language === 'id'
-                            ? 'MODE ZEN AKTIF — Tanpa Senjata Sabotase (Pure Puzzle Skill)'
-                            : 'ZEN MODE ACTIVE — Weapons Disabled (Pure Puzzle Skill)'}
+                            ? 'MODE ZEN AKTIF • Tanpa Senjata Sabotase'
+                            : 'ZEN MODE ACTIVE • Weapons Disabled'}
                         </span>
                       </div>
                     ) : mana >= 30 ? (
@@ -2751,12 +2787,15 @@ export function App() {
                           onClick={() => handleFireWeapon('glitch')}
                           className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
                             !isSelfEliminated && mana >= 30
-                              ? 'bg-gradient-to-r from-[#FF5C7A] to-[#E11D48] text-white border-[#9F1239] shadow-[0_4px_14px_rgba(255,51,102,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer animate-pulse'
+                              ? 'shine-sweep bg-gradient-to-r from-[#FF5C7A] to-[#E11D48] text-white border-[#9F1239] shadow-[0_4px_14px_rgba(255,51,102,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
                               : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
                           }`}
                           title={language === 'id' ? 'Glitch Stone: 1 Batu Sabotase (30 Mana)' : 'Glitch Stone: 1 Stone (30 Mana)'}
                         >
-                          <span>🌸 GLITCH</span>
+                          <span className="inline-flex items-center gap-1">
+                            <GlitchGemIcon className="w-3 h-3" />
+                            <span>GLITCH</span>
+                          </span>
                           <span className="text-[9px] text-pink-100 font-bold">30 MANA</span>
                         </button>
 
@@ -2768,12 +2807,15 @@ export function App() {
                           onClick={() => handleFireWeapon('toxic')}
                           className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
                             !isSelfEliminated && mana >= 60
-                              ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-800 shadow-[0_4px_14px_rgba(16,185,129,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer animate-pulse'
+                              ? 'shine-sweep bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-800 shadow-[0_4px_14px_rgba(16,185,129,0.4)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
                               : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
                           }`}
                           title={language === 'id' ? 'Toxic Hand: Kutuk slot lawan jadi 3×3 (60 Mana)' : 'Toxic Hand: Curse rival slot to 3×3 (60 Mana)'}
                         >
-                          <span>☠️ TOXIC</span>
+                          <span className="inline-flex items-center gap-1">
+                            <ToxicCubeIcon className="w-3 h-3" />
+                            <span>TOXIC</span>
+                          </span>
                           <span className={`text-[9px] font-bold ${!isSelfEliminated && mana >= 60 ? 'text-emerald-100' : 'text-slate-400'}`}>
                             {mana >= 60 ? '60 MANA' : `${mana}/60`}
                           </span>
@@ -2787,12 +2829,15 @@ export function App() {
                           onClick={() => handleFireWeapon('frost')}
                           className={`h-10 sm:h-11 rounded-[16px] border-b-[4px] transition-all flex flex-col items-center justify-center leading-tight font-comfortaa font-black text-[10px] sm:text-[11px] uppercase ${
                             !isSelfEliminated && mana >= 100
-                              ? 'bg-gradient-to-r from-sky-400 to-blue-600 text-white border-blue-800 shadow-[0_4px_14px_rgba(56,189,248,0.45)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer animate-pulse'
+                              ? 'shine-sweep bg-gradient-to-r from-sky-400 to-blue-600 text-white border-blue-800 shadow-[0_4px_14px_rgba(56,189,248,0.45)] hover:brightness-105 active:translate-y-0.5 active:border-b-[1px] cursor-pointer'
                               : 'bg-[#F8FAFC] text-[#94A3B8] border-[#CBD5E1] opacity-75 cursor-not-allowed'
                           }`}
                           title={language === 'id' ? 'Frost Lock: 3 Batu Frost + Beku Kombo & -50% Mana (100 Mana)' : 'Frost Lock: 3 Frost Stones + Combo Freeze (100 Mana)'}
                         >
-                          <span>❄️ FROST</span>
+                          <span className="inline-flex items-center gap-1">
+                            <FrostShardIcon className="w-3 h-3" />
+                            <span>FROST</span>
+                          </span>
                           <span className={`text-[9px] font-bold ${!isSelfEliminated && mana >= 100 ? 'text-sky-100' : 'text-slate-400'}`}>
                             {mana >= 100 ? '100 MANA' : `${mana}/100`}
                           </span>
@@ -2800,13 +2845,12 @@ export function App() {
                       </div>
                     ) : (
                       <div className="w-full max-w-[355px] h-9 sm:h-10 rounded-[18px] bg-[#FFF0F4] border-2 border-[#FFD8E3] shadow-xs px-3.5 flex items-center justify-between relative overflow-hidden select-none">
-                        {/* Background Energy Fill Bar with subtle shimmer */}
                         <div
                           className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-[#FF8DA1]/40 via-[#FF5C7A]/50 to-[#FF3366]/60 transition-all duration-300"
                           style={{ width: `${Math.min(100, (mana / 30) * 100)}%` }}
                         />
                         <div className="relative z-10 flex items-center gap-1.5 font-comfortaa font-bold text-[11px] sm:text-xs text-[#241022]">
-                          <span className="text-[#E11D48]">⚡</span>
+                          <ManaBoltIcon className="w-3.5 h-3.5 text-[#E11D48]" />
                           <span className="font-extrabold text-[#E11D48]">
                             MANA: {mana} / 30
                           </span>
@@ -2818,10 +2862,10 @@ export function App() {
                                   ? 'Clear garis = Mana (30/60/100)'
                                   : 'Clear lines = Mana (30/60/100)')
                               : mana < 10
-                              ? (language === 'id' ? '⚪⚪⚪ Pasang 3 balok' : '⚪⚪⚪ Place 3 blocks')
+                              ? (language === 'id' ? 'Pasang 3 balok lagi' : 'Place 3 more blocks')
                               : mana < 20
-                              ? (language === 'id' ? '🌸⚪⚪ Pasang 2 balok' : '🌸⚪⚪ Place 2 blocks')
-                              : (language === 'id' ? '🌸🌸⚪ Pasang 1 balok!' : '🌸🌸⚪ 1 more block!')}
+                              ? (language === 'id' ? 'Pasang 2 balok lagi' : 'Place 2 more blocks')
+                              : (language === 'id' ? 'Pasang 1 balok lagi' : 'Place 1 more block')}
                           </span>
                         </div>
                       </div>
@@ -2830,14 +2874,19 @@ export function App() {
                     {isFrostLocked && (
                       <div
                         data-frost-lock-badge="true"
-                        className="px-3 py-0.5 rounded-full bg-sky-100 border border-sky-400 text-[10px] font-comfortaa font-extrabold text-sky-800 animate-pulse"
+                        className="px-3 py-0.5 rounded-full bg-sky-100 border border-sky-400 text-[10px] font-comfortaa font-extrabold text-sky-800 inline-flex items-center gap-1"
                       >
-                        ❄️ {language === 'id' ? 'FROST LOCK AKTIF: Kombo Beku & Mana -50% Langkah Ini!' : 'FROST LOCK ACTIVE: Combo Frozen & -50% Mana Next Move!'}
+                        <FrostShardIcon className="w-3 h-3 flex-shrink-0" />
+                        <span>
+                          {language === 'id'
+                            ? 'FROST LOCK AKTIF: Kombo Beku & Mana -50% Langkah Ini'
+                            : 'FROST LOCK ACTIVE: Combo Frozen & -50% Mana Next Move'}
+                        </span>
                       </div>
                     )}
                   </div>
 
-                  {/* On-Chain PvP Controls: Top-Up Gas Session, Klaim AFK Timeout (semua lawan AFK, hanya saat timer masih aktif!), & Finalisasi Timer (strict > duration) */}
+                  {/* On-Chain PvP Controls */}
                   {activeRoundId !== null && (() => {
                     const isTimerExpiredOnChain =
                       roundStartTime > 0 && onChainTimestamp > 0
@@ -2863,11 +2912,14 @@ export function App() {
                             data-ingame-fund-session-btn
                             disabled={isFundingSession}
                             onClick={handleFundSessionKey}
-                            className="px-3 py-1 rounded-full bg-[#FFEBF1] hover:bg-pink-100 border border-[#F43F5E] text-[10px] font-comfortaa font-extrabold text-[#BE123C] cursor-pointer active:scale-95 disabled:opacity-60"
+                            className="px-3 py-1 rounded-full bg-[#FFEBF1] hover:bg-pink-100 border border-[#F43F5E] text-[10px] font-comfortaa font-extrabold text-[#BE123C] cursor-pointer active:scale-95 disabled:opacity-60 inline-flex items-center gap-1"
                           >
-                            ⚡ {isFundingSession
-                              ? (language === 'id' ? 'Mengisi Gas...' : 'Funding Gas...')
-                              : (language === 'id' ? 'Isi Gas Session (+0.25 MON)' : 'Fund Session Gas (+0.25 MON)')}
+                            <ManaBoltIcon className="w-3 h-3" />
+                            <span>
+                              {isFundingSession
+                                ? (language === 'id' ? 'Mengisi Gas...' : 'Funding Gas...')
+                                : (language === 'id' ? 'Isi Gas Session (+0.25 MON)' : 'Fund Session Gas (+0.25 MON)')}
+                            </span>
                           </button>
                         )}
                         {afkRivals.map((afkRival) => (
@@ -2878,9 +2930,10 @@ export function App() {
                             data-claim-afk-target={afkRival.walletAddress}
                             disabled={isFinalizingOnChain}
                             onClick={() => handleClaimOpponentTimeout(afkRival.walletAddress as Address)}
-                            className="px-3 py-1 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-400 text-[10px] font-comfortaa font-extrabold text-amber-900 cursor-pointer active:scale-95 disabled:opacity-60"
+                            className="px-3 py-1 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-400 text-[10px] font-comfortaa font-extrabold text-amber-900 cursor-pointer active:scale-95 disabled:opacity-60 inline-flex items-center gap-1"
                           >
-                            ⚡ {language === 'id' ? `Klaim AFK (${afkRival.name})` : `Claim AFK (${afkRival.name})`}
+                            <ManaBoltIcon className="w-3 h-3" />
+                            <span>{language === 'id' ? `Klaim AFK (${afkRival.name})` : `Claim AFK (${afkRival.name})`}</span>
                           </button>
                         ))}
                         {isTimerExpiredOnChain && (
@@ -2889,9 +2942,10 @@ export function App() {
                             data-finalize-round-btn
                             disabled={isFinalizingOnChain}
                             onClick={handleEndRoundByTimer}
-                            className="px-3 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-400 text-[10px] font-comfortaa font-extrabold text-emerald-900 cursor-pointer active:scale-95 disabled:opacity-60"
+                            className="px-3 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-400 text-[10px] font-comfortaa font-extrabold text-emerald-900 cursor-pointer active:scale-95 disabled:opacity-60 inline-flex items-center gap-1"
                           >
-                            🏁 {language === 'id' ? 'Finalisasi Ronde On-Chain' : 'Finalize On-Chain Round'}
+                            <FinishFlagIcon className="w-3 h-3" />
+                            <span>{language === 'id' ? 'Finalisasi Ronde On-Chain' : 'Finalize On-Chain Round'}</span>
                           </button>
                         )}
                       </div>

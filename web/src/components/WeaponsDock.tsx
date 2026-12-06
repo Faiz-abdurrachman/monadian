@@ -1,6 +1,12 @@
 import React from 'react';
-import { Target, Skull, Snowflake } from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 import { useLanguage } from '../locales/LanguageContext';
+import {
+  ManaBoltIcon,
+  GlitchGemIcon,
+  ToxicCubeIcon,
+  FrostShardIcon,
+} from './MonadianIcons';
 
 interface WeaponsDockProps {
   mana: number;
@@ -22,15 +28,19 @@ export const WeaponsDock: React.FC<WeaponsDockProps> = ({
   const { t } = useLanguage();
 
   return (
-    <div className="clay-card w-full max-w-[390px] mx-auto flex flex-col gap-1.5 px-3 py-2 rounded-[28px] select-none font-quicksand">
-      {/* Target indicator pill */}
+    <div className="clay-card w-full max-w-[390px] mx-auto flex flex-col gap-1.5 px-3 py-2 rounded-[26px] select-none font-quicksand">
       <div className="flex justify-between items-center px-1 text-[9px] font-comfortaa font-bold">
-        <span className="text-[#574144] uppercase tracking-wider">⚡ {t.weapons.title}</span>
-        <span className="text-[#FF4D6D] bg-pink-50 border border-pink-200/60 px-2 py-0.5 rounded-full">🎯 {targetName}</span>
+        <span className="text-[#574144] uppercase tracking-wider inline-flex items-center gap-1">
+          <ManaBoltIcon className="w-3 h-3 text-[#E11D48]" />
+          <span>{t.weapons.title}</span>
+        </span>
+        <span className="text-[#E11D48] bg-pink-50 border border-pink-200/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+          <Crosshair className="w-2.5 h-2.5" />
+          <span>{targetName}</span>
+        </span>
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        {/* Weapon 1: Glitch (30 Mana) */}
         <button
           data-weapon-type="glitch"
           onClick={onFireGlitchStone}
@@ -42,14 +52,11 @@ export const WeaponsDock: React.FC<WeaponsDockProps> = ({
               : 'bg-pink-50/70 border border-pink-200/60 text-[#574144] opacity-60 cursor-not-allowed'
           }`}
         >
-          <Target className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="text-[10px] font-comfortaa font-bold truncate">
-            {t.weapons.glitchName}
-          </span>
+          <GlitchGemIcon className="w-3.5 h-3.5 flex-shrink-0" />
+          <span className="text-[10px] font-comfortaa font-bold truncate">{t.weapons.glitchName}</span>
           <span className="text-[8.5px] font-mono font-bold opacity-90">30</span>
         </button>
 
-        {/* Weapon 2: Toxic (60 Mana) */}
         <button
           data-weapon-type="toxic"
           onClick={onFireToxicHand}
@@ -61,14 +68,11 @@ export const WeaponsDock: React.FC<WeaponsDockProps> = ({
               : 'bg-pink-50/70 border border-pink-200/60 text-[#574144] opacity-60 cursor-not-allowed'
           }`}
         >
-          <Skull className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="text-[10px] font-comfortaa font-bold truncate">
-            {t.weapons.toxicName}
-          </span>
+          <ToxicCubeIcon className="w-3.5 h-3.5 flex-shrink-0" />
+          <span className="text-[10px] font-comfortaa font-bold truncate">{t.weapons.toxicName}</span>
           <span className="text-[8.5px] font-mono font-bold opacity-90">60</span>
         </button>
 
-        {/* Weapon 3: Frost (100 Mana) */}
         <button
           data-weapon-type="frost"
           onClick={onFireFrostLock}
@@ -80,10 +84,8 @@ export const WeaponsDock: React.FC<WeaponsDockProps> = ({
               : 'bg-pink-50/70 border border-pink-200/60 text-[#574144] opacity-60 cursor-not-allowed'
           }`}
         >
-          <Snowflake className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="text-[10px] font-comfortaa font-bold truncate">
-            {t.weapons.frostName}
-          </span>
+          <FrostShardIcon className="w-3.5 h-3.5 flex-shrink-0" />
+          <span className="text-[10px] font-comfortaa font-bold truncate">{t.weapons.frostName}</span>
           <span className="text-[8.5px] font-mono font-bold opacity-90">100</span>
         </button>
       </div>
