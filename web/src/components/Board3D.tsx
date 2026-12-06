@@ -149,34 +149,35 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
   return (
     <div className="relative w-full h-full flex items-center justify-center select-none">
       {/* ==================================================================== */}
-      {/* TWO PINK CALENDAR BINDER HANGING LOOPS (Exact Figma Match)           */}
+      {/* CUTE 3D BUNNY-EAR RIBBON TABS ON BOARD TOP                           */}
       {/* ==================================================================== */}
-      <div className="absolute -top-3.5 sm:-top-4 left-0 right-0 px-[22%] flex items-center justify-between pointer-events-none z-20">
-        {/* Left Loop */}
-        <div className="w-7 h-6 sm:w-8 sm:h-7 rounded-t-[10px] bg-[#FF6584] border-2 border-b-0 border-[#F43F5E] shadow-xs flex items-center justify-center pt-0.5">
-          <div className="w-2.5 h-3.5 sm:w-3 sm:h-4 rounded-full bg-white shadow-[inset_0_1px_2px_rgba(0,0,0,0.15)]" />
+      <div className="absolute -top-4 sm:-top-[18px] left-0 right-0 px-[21%] flex items-center justify-between pointer-events-none z-20">
+        {/* Left Bunny-Ribbon Tab */}
+        <div className="w-8 h-7 sm:w-9 sm:h-8 rounded-t-full bg-gradient-to-b from-[#FF85A1] to-[#F43F5E] border-2 border-b-0 border-white shadow-[0_-2px_10px_rgba(244,63,94,0.28)] flex items-center justify-center pt-1">
+          <div className="w-3.5 h-4.5 sm:w-4 sm:h-5 rounded-t-full bg-[#FFE4EC] shadow-[inset_0_1.5px_2px_rgba(225,29,72,0.2)]" />
         </div>
-        {/* Right Loop */}
-        <div className="w-7 h-6 sm:w-8 sm:h-7 rounded-t-[10px] bg-[#FF6584] border-2 border-b-0 border-[#F43F5E] shadow-xs flex items-center justify-center pt-0.5">
-          <div className="w-2.5 h-3.5 sm:w-3 sm:h-4 rounded-full bg-white shadow-[inset_0_1px_2px_rgba(0,0,0,0.15)]" />
+        {/* Right Bunny-Ribbon Tab */}
+        <div className="w-8 h-7 sm:w-9 sm:h-8 rounded-t-full bg-gradient-to-b from-[#FF85A1] to-[#F43F5E] border-2 border-b-0 border-white shadow-[0_-2px_10px_rgba(244,63,94,0.28)] flex items-center justify-center pt-1">
+          <div className="w-3.5 h-4.5 sm:w-4 sm:h-5 rounded-t-full bg-[#FFE4EC] shadow-[inset_0_1.5px_2px_rgba(225,29,72,0.2)]" />
         </div>
       </div>
 
       {/* ==================================================================== */}
-      {/* 8x8 MATRIX KAWAII BLOSSOM BOARD (Calendar Notepad Style)             */}
+      {/* 8x8 MATRIX KAWAII BLOSSOM BOARD (Plush Porcelain Pop-it Console)     */}
       {/* ==================================================================== */}
       <div
         ref={containerRef}
         id="monadian-board-2d"
-        className={`relative w-full h-full p-3 sm:p-4 bg-white rounded-[34px] sm:rounded-[38px] border-2 border-[#FFD8E2] shadow-[0_16px_40px_rgba(255,180,200,0.35)] flex items-center justify-center select-none z-10 transition-transform ${
+        className={`relative w-full h-full p-3 sm:p-3.5 bg-gradient-to-b from-white via-[#FFFDFE] to-[#FFF6F9] rounded-[34px] sm:rounded-[38px] border-2 border-[#FFD2DF] ring-4 ring-white/75 shadow-[0_18px_42px_rgba(225,29,72,0.16),0_6px_0_#FBCFE0,inset_0_2px_0_rgba(255,255,255,1)] flex items-center justify-center select-none z-10 transition-transform ${
           isShaking ? 'animate-[boardShock_350ms_ease-in-out]' : ''
         }`}
       >
         {/* Floating Arcade Line Clear Banner */}
         {clearBanner && (
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 pointer-events-none select-none animate-[bannerPop_500ms_cubic-bezier(0.175,0.885,0.32,1.275)_forwards]">
-            <div className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#FF758F] via-[#FF4D6D] to-[#E61E4F] text-white shadow-[0_8px_30px_rgba(230,30,79,0.55),0_0_24px_rgba(255,215,0,0.7)] border-2 border-white flex flex-col items-center justify-center min-w-[170px] whitespace-nowrap">
+            <div className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#FF758F] via-[#FF4D6D] to-[#E61E4F] text-white shadow-[0_10px_32px_rgba(230,30,79,0.5),0_0_24px_rgba(255,215,0,0.65)] border-2 border-white flex flex-col items-center justify-center min-w-[170px] whitespace-nowrap">
               <div className="text-xs sm:text-sm font-comfortaa font-black tracking-wider uppercase drop-shadow-md flex items-center gap-1.5">
+                <PopBurstIcon className="w-4 h-4 text-amber-200" />
                 <span>{clearBanner.text}</span>
               </div>
               {clearBanner.subtext && (
@@ -236,14 +237,14 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                   data-cell-index={idx}
                   data-sabotage-cell="true"
                   onClick={() => onCellClick?.(col, row)}
-                  className={`relative w-full h-full rounded-full bg-gradient-to-b from-sky-100 via-sky-300 to-slate-400 border border-white/80 shadow-[0_3px_8px_rgba(56,189,248,0.35)] flex items-center justify-center transition-transform ${
+                  className={`relative w-full h-full rounded-full bg-gradient-to-b from-sky-50 via-sky-300 to-indigo-400 border-2 border-white shadow-[0_3px_10px_rgba(56,189,248,0.45),inset_0_1px_2px_rgba(255,255,255,0.9)] flex items-center justify-center transition-transform ${
                     isClearing
                       ? 'animate-[blastShatter_420ms_cubic-bezier(0.2,0.8,0.2,1)_forwards] z-20 shadow-[0_0_24px_rgba(56,189,248,0.9)]'
                       : 'scale-100'
                   }`}
                 >
-                  <div className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white/80 absolute top-1 right-1" />
-                  <FrostShardIcon className="w-3.5 h-3.5 text-sky-900/80" />
+                  <div className="w-2 h-1.5 rounded-full bg-white/90 absolute top-1 right-1 -rotate-12" />
+                  <FrostShardIcon className="w-3.5 h-3.5 text-sky-950/80 drop-shadow-xs" />
                 </div>
               );
             }
@@ -285,10 +286,11 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                   data-cell-index={idx}
                   data-occupied-cell="true"
                   onClick={() => onCellClick?.(col, row)}
-                  className={`relative w-full h-full rounded-full ${theme.bg} ${theme.glow} border-b-2 ${theme.borderBottom} flex items-center justify-center transition-all duration-150 overflow-hidden scale-100`}
+                  className={`relative w-full h-full rounded-full ${theme.bg} ${theme.glow} border-b-[3px] ${theme.borderBottom} flex items-center justify-center transition-all duration-150 overflow-hidden scale-100`}
                 >
-                  {/* Glossy Reflection Glint Dot (Figma detail) */}
-                  <div className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ${theme.glint} absolute top-1 right-1 shadow-xs`} />
+                  {/* Dual Glossy Specular Reflection */}
+                  <div className={`w-2 h-1.5 sm:w-2.5 sm:h-1.5 rounded-full ${theme.glint} absolute top-1 right-1 -rotate-12 shadow-xs`} />
+                  <div className="w-1.5 h-1 rounded-full bg-white/35 absolute bottom-1 left-1.5" />
                 </div>
               );
             }
@@ -300,8 +302,8 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                   key={idx}
                   className={`relative w-full h-full rounded-full transition-all duration-100 ${
                     isGhostValid
-                      ? 'bg-mint/50 border-2 border-mint shadow-[0_0_12px_#2dd4bf] animate-pulse'
-                      : 'bg-cherry/50 border-2 border-cherry shadow-[0_0_10px_#ff4d6d]'
+                      ? 'bg-emerald-300/45 border-2 border-emerald-400 shadow-[0_0_12px_rgba(45,212,191,0.7)] animate-pulse'
+                      : 'bg-rose-400/45 border-2 border-rose-500 shadow-[0_0_10px_rgba(255,77,109,0.7)]'
                   }`}
                 />
               );
@@ -313,7 +315,7 @@ export const Board3D = forwardRef<Board3DHandle, Board3DProps>(({
                 key={idx}
                 data-cell-index={idx}
                 onClick={() => onCellClick?.(col, row)}
-                className="relative w-full h-full rounded-full bg-[#FFF0F4] border border-[#FED7E2] shadow-[inset_0_2px_4px_rgba(255,182,193,0.3)] transition-colors cursor-pointer hover:bg-[#FFE6F0]"
+                className="relative w-full h-full rounded-full bg-[#FFF2F6] border border-[#FED4E2] shadow-[inset_0_2px_5px_rgba(244,114,182,0.22)] transition-all duration-150 cursor-pointer hover:bg-[#FFE4EE] hover:border-[#FF8DA1] hover:scale-95"
               />
             );
           })}

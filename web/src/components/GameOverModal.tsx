@@ -8,6 +8,7 @@ import {
   ComboHeartIcon,
   ManaBoltIcon,
 } from './MonadianIcons';
+import { MonaBunnyMascot } from './MonaBunnyMascot';
 
 interface GameOverModalProps {
   isWinner: boolean;
@@ -104,18 +105,22 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     <div className="fixed inset-0 z-50 bg-[#241022]/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn font-quicksand select-none">
       <div className="relative w-full max-w-[350px] sm:max-w-[375px] flex flex-col items-center animate-modal-pop">
         {/* TOP BUNNY EARS */}
-        <div className="absolute -top-6 left-0 right-0 flex items-center justify-center gap-6 pointer-events-none z-0">
-          <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-left origin-bottom">
-            <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/55" />
+        <div className="absolute -top-6 left-0 right-0 flex items-center justify-center gap-7 pointer-events-none z-0">
+          <div className={`w-8 h-11 rounded-t-full bg-white border-2 shadow-xs flex items-center justify-center pt-2 animate-ear-left origin-bottom ${isWinner ? 'border-amber-400' : 'border-[#FF758F]'}`}>
+            <div className={`w-4 h-6 rounded-t-full ${isWinner ? 'bg-amber-200/75' : 'bg-[#FF8DA1]/60'}`} />
           </div>
-          <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-right origin-bottom">
-            <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/55" />
+          <div className={`w-8 h-11 rounded-t-full bg-white border-2 shadow-xs flex items-center justify-center pt-2 animate-ear-right origin-bottom ${isWinner ? 'border-amber-400' : 'border-[#FF758F]'}`}>
+            <div className={`w-4 h-6 rounded-t-full ${isWinner ? 'bg-amber-200/75' : 'bg-[#FF8DA1]/60'}`} />
           </div>
         </div>
 
-        <div className="clay-card relative z-10 w-full rounded-[34px] sm:rounded-[38px] pt-8 pb-7 px-6 sm:pt-9 sm:pb-8 sm:px-7 flex flex-col items-center text-center text-[#241022]">
+        <div className="clay-card relative z-10 w-full rounded-[34px] sm:rounded-[38px] pt-6 pb-7 px-6 sm:pt-7 sm:pb-8 sm:px-7 flex flex-col items-center text-center text-[#241022] ring-2 ring-white/80">
+          <div className="mb-1.5">
+            <MonaBunnyMascot mood={isWinner ? 'victory' : 'sad'} size={64} showAura={true} />
+          </div>
+
           <h2
-            className={`font-fredoka font-bold text-[28px] sm:text-[31px] tracking-tight uppercase leading-none mb-1.5 ${
+            className={`font-fredoka font-bold text-[27px] sm:text-[31px] tracking-tight uppercase leading-none mb-1.5 ${
               isWinner ? 'kinetic-gradient-text' : 'text-[#241022]'
             }`}
           >
@@ -134,7 +139,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
           {/* Stats Pill Row */}
           <div className="flex items-center justify-center gap-2 sm:gap-2.5 w-full mb-3.5">
-            <div className="flex-1 bg-[#FFF0F4] border border-[#FBCFE0] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5">
+            <div className="flex-1 bg-[#FFF0F4] border border-[#FBCFE0] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
               <span className="text-[10px] sm:text-[11px] font-comfortaa font-bold uppercase tracking-wider text-[#795B6B]">
                 SCORE
               </span>
@@ -143,7 +148,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               </span>
             </div>
 
-            <div className="flex-1 bg-[#FEF9C3] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5">
+            <div className="flex-1 bg-gradient-to-b from-[#FFFDF2] to-[#FEF3C7] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-[0_2px_10px_rgba(251,191,36,0.2)]">
               <PrizeCoinIcon className="w-4 h-4 flex-shrink-0" />
               <span className="font-comfortaa font-extrabold text-xs sm:text-sm text-[#241022] tracking-tight truncate">
                 {displayPrizeMon > 0 ? `+${formatMonPrize(displayPrizeMon)} MON` : '0 MON'}
