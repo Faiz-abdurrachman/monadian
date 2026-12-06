@@ -69,11 +69,11 @@ export const FaucetModal: React.FC<FaucetModalProps> = ({
   return (
     <div
       data-faucet-modal
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2F121A]/45 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241022]/50 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[390px] max-h-[90dvh] overflow-y-auto rounded-[28px] bg-[#FFF8F7] border-2 border-[#FFD8E2] shadow-[0_20px_50px_rgba(47,18,26,0.28)] p-5 text-left font-quicksand text-[#2F121A]"
+        className="clay-card animate-modal-pop w-full max-w-[395px] max-h-[90dvh] overflow-y-auto rounded-[32px] p-5 text-left font-quicksand text-[#2F121A]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
