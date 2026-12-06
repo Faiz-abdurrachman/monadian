@@ -49,6 +49,7 @@ interface LobbyLandingViewProps {
   onOpenQr?: () => void;
   onOpenQrScanner?: () => void;
   onJoinRoom?: (codeOrUrl: string) => void;
+  isJoiningRoom?: boolean;
   sessionAddress?: string | null;
   guestRoomInfo?: GuestRoomInfo | null;
   userAddress?: string | null;
@@ -59,6 +60,7 @@ interface LobbyLandingViewProps {
   onLoginWithGoogle?: () => void;
   onExportGoogleWallet?: () => void;
   isConnectingWallet?: boolean;
+  isDisconnecting?: boolean;
   onConnectWallet?: () => void;
   onDisconnectWallet?: () => void;
   mainBalanceMon?: string;
@@ -176,6 +178,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   onOpenPitchDeck,
   onOpenQrScanner,
   onJoinRoom,
+  isJoiningRoom = false,
   guestRoomInfo,
   userAddress,
   authMethod,
@@ -185,6 +188,7 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
   onLoginWithGoogle,
   onExportGoogleWallet,
   isConnectingWallet,
+  isDisconnecting = false,
   onConnectWallet,
   onDisconnectWallet,
   mainBalanceMon = '0',
@@ -737,16 +741,25 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                   </div>
                   <button
                     type="button"
+                    data-guest-join-btn
+                    disabled={isJoiningRoom}
                     onClick={() => {
+                      if (isJoiningRoom) return;
                       if (onJoinRoom) {
                         onJoinRoom(guestRoomInfo.roomCode);
                       } else {
                         handleStartArena();
                       }
                     }}
-                    className="py-1.5 px-3.5 rounded-xl bg-[#FF3B66] hover:bg-[#E11D48] text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer flex-shrink-0"
+                    className="py-1.5 px-3.5 rounded-xl bg-[#FF3B66] hover:bg-[#E11D48] text-white text-[10px] font-comfortaa font-extrabold shadow-xs active:scale-95 cursor-pointer flex-shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {language === 'id' ? 'GABUNG' : 'JOIN'}
+                    {isJoiningRoom
+                      ? language === 'id'
+                        ? 'MEMPROSES...'
+                        : 'JOINING...'
+                      : language === 'id'
+                      ? 'GABUNG'
+                      : 'JOIN'}
                   </button>
                 </div>
               )}
@@ -799,8 +812,9 @@ export const LobbyLandingView: React.FC<LobbyLandingViewProps> = ({
                         {onDisconnectWallet && (
                           <button
                             type="button"
+                            disabled={isDisconnecting}
                             onClick={onDisconnectWallet}
-                            className="p-1.5 rounded-full bg-white/20 hover:bg-rose-700 text-white transition-all cursor-pointer"
+                            className="p-1.5 rounded-full bg-white/20 hover:bg-rose-700 text-white transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             title={language === 'id' ? 'Putuskan Akun' : 'Disconnect'}
                           >
                             <LogOut className="w-3.5 h-3.5 text-white" />

@@ -45,6 +45,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const { language } = useLanguage();
   const [isClaiming, setIsClaiming] = useState<boolean>(false);
   const [claimedTx, setClaimedTx] = useState<string | null>(null);
+  const [claimedAmountMon, setClaimedAmountMon] = useState<number | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,8 +60,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   }, [isWinner]);
 
   const handleClaim = async () => {
+    if (isClaiming || claimedTx) return;
     setIsClaiming(true);
     setClaimError(null);
+    const amountSnapshot = prizeMon;
     try {
       if (!onClaimPrize) {
         throw new Error(
@@ -71,6 +74,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
       }
       const tx = await onClaimPrize();
       if (typeof tx === 'string' && /^0x[0-9a-fA-F]{64}$/.test(tx)) {
+        setClaimedAmountMon(amountSnapshot);
         setClaimedTx(tx);
       } else {
         throw new Error(
@@ -93,7 +97,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
   const hasSweepableGas = Number(sessionBalanceMon || '0') > 0.003 && !!onSweepSessionGas;
   const formatMonPrize = (val: number) => (val > 0 ? Number(val.toFixed(4)).toString() : '0');
-  const canClaimPrize = Boolean(onClaimPrize) && prizeMon > 0;
+  const displayPrizeMon = claimedAmountMon ?? prizeMon;
+  const canClaimPrize = Boolean(onClaimPrize) && (prizeMon > 0 || Boolean(claimedTx));
 
   return (
     <div className="fixed inset-0 z-50 bg-[#241022]/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn font-quicksand select-none">
@@ -141,7 +146,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <div className="flex-1 bg-[#FEF9C3] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5">
               <PrizeCoinIcon className="w-4 h-4 flex-shrink-0" />
               <span className="font-comfortaa font-extrabold text-xs sm:text-sm text-[#241022] tracking-tight truncate">
-                {prizeMon > 0 ? `+${formatMonPrize(prizeMon)} MON` : '0 MON'}
+                {displayPrizeMon > 0 ? `+${formatMonPrize(displayPrizeMon)} MON` : '0 MON'}
               </span>
             </div>
           </div>

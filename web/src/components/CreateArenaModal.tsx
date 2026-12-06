@@ -261,7 +261,7 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
               </div>
             </div>
 
-            {/* ESTIMATED PRIZE SPLIT */}
+            {/* ESTIMATED PRIZE SPLIT + REFUNDABLE SESSION GAS DISCLOSURE */}
             <div className="w-full mt-3.5 p-2.5 rounded-2xl bg-[#FFF4F7] border border-[#FBCFE0] flex items-center gap-2.5 text-left">
               <span className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center flex-shrink-0">
                 <TrophyBadgeIcon className="w-4 h-4" />
@@ -272,6 +272,11 @@ export const CreateArenaModal: React.FC<CreateArenaModalProps> = ({
                   <strong className="text-[#D81B60]">{estimatedTotalPot.toFixed(2)} MON</strong>
                 </span>
                 <span className="text-[10px] font-bold text-[#3B1F2D] block truncate">{payoutSummary}</span>
+                <span className="text-[10px] font-semibold text-[#7D596B] block mt-0.5">
+                  {language === 'id'
+                    ? 'Termasuk isi otomatis +0.25 MON gas Session Key bila saldo gas rendah (100% bisa ditarik kembali).'
+                    : 'Includes auto +0.25 MON Session Key gas if low (100% sweepable back anytime).'}
+                </span>
               </div>
             </div>
 

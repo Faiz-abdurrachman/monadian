@@ -15,7 +15,7 @@ interface HandTrayProps {
   selectedSlot: number | null;
   draggedSlot?: number | null;
   onSelectSlot: (slot: number) => void;
-  onDragStart?: (slot: number, clientX: number, clientY: number) => void;
+  onDragStart?: (slot: number, clientX: number, clientY: number, pointerId?: number) => void;
 }
 
 export const HandTray: React.FC<HandTrayProps> = ({
@@ -91,7 +91,7 @@ export const HandTray: React.FC<HandTrayProps> = ({
               if (isLocked) return;
               if (e.button === 0 || e.pointerType === 'touch') {
                 e.currentTarget.setPointerCapture?.(e.pointerId);
-                onDragStart?.(slot, e.clientX, e.clientY);
+                onDragStart?.(slot, e.clientX, e.clientY, e.pointerId);
               }
             }}
             onClick={() => {

@@ -230,6 +230,19 @@ export function countBoardBits(board: bigint): number {
 }
 
 function isDeterministicContractError(err: any): boolean {
+  const walked =
+    typeof err?.walk === 'function'
+      ? err.walk((e: any) => {
+          const n = String(e?.name || '');
+          return (
+            n.includes('ContractFunctionRevertedError') ||
+            n.includes('ExecutionRevertedError') ||
+            n.includes('InsufficientFundsError')
+          );
+        })
+      : null;
+  if (walked) return true;
+
   const name = String(err?.name || err?.cause?.name || '');
   const msg = String(err?.shortMessage || err?.message || '').toLowerCase();
   if (
@@ -244,20 +257,35 @@ function isDeterministicContractError(err: any): boolean {
     msg.includes('insufficient funds') ||
     msg.includes('collision detected') ||
     msg.includes('round duration expired') ||
+    msg.includes('round still in progress') ||
+    msg.includes('round not open') ||
     msg.includes('target not timed out') ||
     msg.includes('target toxic inbox full') ||
     msg.includes('weapons disabled') ||
     msg.includes('insufficient mana') ||
     msg.includes('not in matchmaking') ||
     msg.includes('already joined') ||
-    msg.includes('lobby is full')
+    msg.includes('lobby is full') ||
+    msg.includes('only creator') ||
+    msg.includes('not authorized') ||
+    msg.includes('nothing to claim') ||
+    msg.includes('no sponsor deposit') ||
+    msg.includes('player eliminated') ||
+    msg.includes('piece slot already used') ||
+    msg.includes('piece out of') ||
+    msg.includes('invalid session') ||
+    msg.includes('cannot attack self')
   );
 }
 
+const SESSION_RECEIPT_TIMEOUT_MS = 12_000;
+const MAIN_RECEIPT_TIMEOUT_MS = 25_000;
+
 /**
  * Monad mengenakan biaya gas berdasarkan gas_limit (bukan gas_used) dengan min base fee 100 gwei.
- * Estimasi gas ketat (+8% buffer) mencegah overpaying maupun fallback gas MetaMask yang membengkak.
- * Error revert deterministik WAJIB dilempar ulang agar tidak mengirim transaksi gagal yang membakar gas_limit!
+ * Estimasi gas ketat (+8% buffer + cushion terukur bila diperlukan) mencegah overpaying maupun
+ * fallback gas MetaMask/Privy yang membengkak. Tidak pernah mengembalikan undefined agar tidak ada
+ * transaksi tanpa batas gas eksplisit yang dikirim ke jaringan Monad.
  */
 async function estimateTightGas(params: {
   address: Address;
@@ -266,16 +294,21 @@ async function estimateTightGas(params: {
   args?: readonly unknown[];
   account: Address;
   value?: bigint;
-}): Promise<bigint | undefined> {
-  try {
-    const est = await publicClient.estimateContractGas(params as any);
-    return est + (est * 8n) / 100n;
-  } catch (err: any) {
-    if (isDeterministicContractError(err)) {
-      throw err;
+  extraCushion?: bigint;
+}): Promise<bigint> {
+  const { extraCushion = 0n, ...contractParams } = params;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const est = await publicClient.estimateContractGas(contractParams as any);
+      return est + (est * 8n) / 100n + extraCushion;
+    } catch (err: any) {
+      if (isDeterministicContractError(err) || attempt === 1) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
     }
-    return undefined;
   }
+  throw new Error('Gagal mengestimasi gas on-chain secara aman');
 }
 
 /**
@@ -311,6 +344,7 @@ export class SessionKeyManager {
   private mutationSeq = 0;
   private lastMainTxAt = 0;
   private lastSessionTxAt = 0;
+  private nextSessionNonce: number | null = null;
 
   constructor() {
     try {
@@ -338,14 +372,29 @@ export class SessionKeyManager {
     return this.mutationSeq;
   }
 
-  private async waitReserveBalanceSettle(lastTxAt: number, senderAddress?: Address | null): Promise<void> {
+  private async getMonotonicSessionNonce(sessionAddr: Address): Promise<number> {
+    const rpcNonce = await publicClient.getTransactionCount({
+      address: sessionAddr,
+      blockTag: 'pending',
+    });
+    const chosen =
+      this.nextSessionNonce !== null ? Math.max(rpcNonce, this.nextSessionNonce) : rpcNonce;
+    return chosen;
+  }
+
+  private async waitReserveBalanceSettle(
+    lastTxAt: number,
+    senderAddress?: Address | null,
+    outgoingValueWei: bigint = 0n
+  ): Promise<void> {
     if (lastTxAt <= 0) return;
     const elapsed = Date.now() - lastTxAt;
     if (elapsed >= MONAD_RESERVE_SETTLE_MS) return;
-    // Hanya perlukan jeda k=3 blok jika akun berada di bawah batas reserve balance 10 MON
+    // Hanya lewati jeda k=3 blok bila saldo pasca-transaksi tetap aman di atas batas reserve 10 MON
     if (senderAddress) {
       const bal = await publicClient.getBalance({ address: senderAddress }).catch(() => 0n);
-      if (bal >= MONAD_RESERVE_THRESHOLD_WEI) return;
+      const safeFloor = MONAD_RESERVE_THRESHOLD_WEI + outgoingValueWei + 100_000_000_000_000_000n;
+      if (bal >= safeFloor) return;
     }
     await new Promise((resolve) => setTimeout(resolve, MONAD_RESERVE_SETTLE_MS - elapsed));
   }
@@ -450,6 +499,7 @@ export class SessionKeyManager {
     this.registeredRounds.clear();
     this.lastMainTxAt = 0;
     this.lastSessionTxAt = 0;
+    this.nextSessionNonce = null;
     safeSessionRemove(USER_ADDRESS_STORAGE);
     safeSessionRemove(AUTH_METHOD_STORAGE);
     safeSessionRemove(SESSION_KEY_STORAGE);
@@ -586,7 +636,7 @@ export class SessionKeyManager {
 
   /**
    * Mengisi saldo gas kecil ke ephemeral session key (explicit gas: 21000n sesuai aturan gas_limit Monad).
-   * Menjaga aturan Reserve Balance (< 10 MON, k=3 blok) dan Async Execution (D=3 blok untuk akun baru).
+   * Menjaga aturan Reserve Balance (< 10 MON, k=3 blok) dan Async Execution (D=3 blok untuk saldo rendah).
    */
   public async fundSessionKey(amountMon: string = '0.25'): Promise<Hex> {
     if (!this.sessionAccount) {
@@ -594,11 +644,11 @@ export class SessionKeyManager {
     }
     const walletClient = await this.getConnectedWalletClient();
     const sessionAddr = this.sessionAccount!.address;
+    const value = parseEther(amountMon);
     const [preSessionBal] = await Promise.all([
       publicClient.getBalance({ address: sessionAddr }).catch(() => 0n),
-      this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress),
+      this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress, value),
     ]);
-    const value = parseEther(amountMon);
 
     const hash = await walletClient.sendTransaction({
       to: sessionAddr,
@@ -606,14 +656,17 @@ export class SessionKeyManager {
       gas: NATIVE_TRANSFER_GAS,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Top-up gas session key gagal di on-chain');
     }
 
-    // Jika session key sebelumnya kosong (0 MON), tunggu settle Async Execution Monad (D=3 blok)
-    if (preSessionBal === 0n) {
+    // Jika session key sebelumnya kosong/debu (< 0.06 MON), tunggu settle Async Execution Monad (D=3 blok)
+    if (preSessionBal < parseEther('0.06')) {
       await new Promise((resolve) => setTimeout(resolve, MONAD_RESERVE_SETTLE_MS));
     }
     return hash;
@@ -633,12 +686,17 @@ export class SessionKeyManager {
     }
 
     return this.enqueueSessionTx(async () => {
-      const sessionAddr = this.sessionAccount!.address;
-      await this.waitReserveBalanceSettle(this.lastSessionTxAt, sessionAddr);
+      if (!this.sessionAccount) {
+        throw new Error('Session key tidak aktif');
+      }
+      const sessionAddr = this.sessionAccount.address;
+      // Sweep selalu mengosongkan akun di bawah 10 MON -> wajib tunggu k=3 blok (emptying tx)
+      await this.waitReserveBalanceSettle(this.lastSessionTxAt, sessionAddr, MONAD_RESERVE_THRESHOLD_WEI);
 
-      const [balance, gasPrice] = await Promise.all([
+      const [balance, gasPrice, nonce] = await Promise.all([
         publicClient.getBalance({ address: sessionAddr }),
         publicClient.getGasPrice(),
+        this.getMonotonicSessionNonce(sessionAddr),
       ]);
 
       const maxPriorityFeePerGas = 2_000_000_000n; // 2 gwei
@@ -651,25 +709,36 @@ export class SessionKeyManager {
 
       const sendValue = balance - feeReserve;
       const sessionWalletClient = createWalletClient({
-        account: this.sessionAccount!,
+        account: this.sessionAccount,
         chain: monadTestnet,
         transport: sessionRpcTransport,
       });
 
-      const hash = await sessionWalletClient.sendTransaction({
-        to: target,
-        value: sendValue,
-        gas: NATIVE_TRANSFER_GAS,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
-      });
+      try {
+        const hash = await sessionWalletClient.sendTransaction({
+          to: target,
+          value: sendValue,
+          gas: NATIVE_TRANSFER_GAS,
+          nonce,
+          maxFeePerGas,
+          maxPriorityFeePerGas,
+        });
+        this.nextSessionNonce = nonce + 1;
 
-      const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      this.lastSessionTxAt = Date.now();
-      if (receipt.status !== 'success') {
-        throw new Error('Penarikan sisa gas session key gagal');
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash,
+          timeout: SESSION_RECEIPT_TIMEOUT_MS,
+        });
+        this.lastSessionTxAt = Date.now();
+        if (receipt.status !== 'success') {
+          this.nextSessionNonce = null;
+          throw new Error('Penarikan sisa gas session key gagal');
+        }
+        return hash;
+      } catch (err) {
+        this.nextSessionNonce = null;
+        throw err;
       }
-      return hash;
     });
   }
 
@@ -951,10 +1020,13 @@ export class SessionKeyManager {
       abi: MonadianGameArtifact.abi,
       functionName: 'createRound',
       args: [roundConfig],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi createRound gagal di on-chain');
@@ -977,8 +1049,8 @@ export class SessionKeyManager {
   public async depositSponsorBounty(roundId: bigint, amountMon: string): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
-    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
     const value = parseEther(amountMon);
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress, value);
 
     const gas = await estimateTightGas({
       address: CONTRACT_ADDRESSES.vault as Address,
@@ -995,10 +1067,13 @@ export class SessionKeyManager {
       functionName: 'depositSponsorBounty',
       args: [roundId],
       value,
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi depositSponsorBounty gagal di on-chain');
@@ -1013,7 +1088,7 @@ export class SessionKeyManager {
     }
 
     const walletClient = await this.getConnectedWalletClient();
-    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress, roundInfo.entryFeeWei);
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
     }
@@ -1037,10 +1112,13 @@ export class SessionKeyManager {
       functionName: 'joinRoundWithSession',
       args: [roundId, sessionAddr, sessionExpiry],
       value: roundInfo.entryFeeWei,
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi joinRoundWithSession gagal di on-chain');
@@ -1053,6 +1131,7 @@ export class SessionKeyManager {
   public async startRound(roundId: bigint): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
 
     const gas = await estimateTightGas({
       address: CONTRACT_ADDRESSES.game as Address,
@@ -1067,10 +1146,13 @@ export class SessionKeyManager {
       abi: MonadianGameArtifact.abi,
       functionName: 'startRound',
       args: [roundId],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi startRound gagal di on-chain');
@@ -1081,6 +1163,7 @@ export class SessionKeyManager {
   public async cancelRound(roundId: bigint): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
 
     const gas = await estimateTightGas({
       address: CONTRACT_ADDRESSES.game as Address,
@@ -1095,10 +1178,13 @@ export class SessionKeyManager {
       abi: MonadianGameArtifact.abi,
       functionName: 'cancelRound',
       args: [roundId],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi cancelRound gagal di on-chain');
@@ -1110,6 +1196,7 @@ export class SessionKeyManager {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     if (!isAddress(target) || target === zeroAddress) throw new Error('Alamat target tidak valid');
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
 
     const gas = await estimateTightGas({
       address: CONTRACT_ADDRESSES.game as Address,
@@ -1124,10 +1211,13 @@ export class SessionKeyManager {
       abi: MonadianGameArtifact.abi,
       functionName: 'claimTimeout',
       args: [roundId, target],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi claimTimeout gagal di on-chain');
@@ -1138,6 +1228,7 @@ export class SessionKeyManager {
   public async endRoundByTimer(roundId: bigint): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
 
     const gas = await estimateTightGas({
       address: CONTRACT_ADDRESSES.game as Address,
@@ -1152,10 +1243,13 @@ export class SessionKeyManager {
       abi: MonadianGameArtifact.abi,
       functionName: 'endRoundByTimer',
       args: [roundId],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi endRoundByTimer gagal di on-chain');
@@ -1165,6 +1259,7 @@ export class SessionKeyManager {
 
   public async claimPrize(): Promise<Hex> {
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
     const pendingWei = await this.getClaimableBalance(this.userAddress!);
     if (pendingWei === 0n) {
       throw new Error('Belum ada saldo hadiah siap klaim di MonadianVault untuk dompet ini.');
@@ -1183,10 +1278,13 @@ export class SessionKeyManager {
       abi: MonadianVaultArtifact.abi,
       functionName: 'claimPrize',
       args: [],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi claimPrize gagal dieksekusi di on-chain');
@@ -1198,6 +1296,7 @@ export class SessionKeyManager {
   public async claimSponsorRefund(roundId: bigint): Promise<Hex> {
     if (roundId <= 0n) throw new Error('ID ronde tidak valid');
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
     const depositWei = await this.getSponsorDeposit(roundId, this.userAddress!);
     if (depositWei === 0n) {
       throw new Error('Tidak ada deposit sponsor aktif untuk ronde ini.');
@@ -1216,10 +1315,13 @@ export class SessionKeyManager {
       abi: MonadianVaultArtifact.abi,
       functionName: 'claimSponsorRefund',
       args: [roundId],
-      ...(gas ? { gas } : {}),
+      gas,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      timeout: MAIN_RECEIPT_TIMEOUT_MS,
+    });
     this.lastMainTxAt = Date.now();
     if (receipt.status !== 'success') {
       throw new Error('Transaksi claimSponsorRefund gagal dieksekusi di on-chain');
@@ -1256,45 +1358,68 @@ export class SessionKeyManager {
     }
 
     return this.enqueueSessionTx(async () => {
-      const balance = await publicClient.getBalance({ address: this.sessionAccount!.address });
-      if (balance === 0n) {
-        throw new Error('Saldo gas session key 0 MON — isi gas tipis (0.25 MON) di lobi untuk 0-popup');
+      if (!this.sessionAccount) {
+        throw new Error('Session key tidak aktif');
       }
+      const sessionAddr = this.sessionAccount.address;
 
-      const sessionWalletClient = createWalletClient({
-        account: this.sessionAccount!,
-        chain: monadTestnet,
-        transport: sessionRpcTransport,
-      });
-
-      const [gas, fees] = await Promise.all([
+      // Cushion +25_000n menutup lonjakan SSTORE +22.8k bila TOXIC_HAND mendarat bersamaan saat makeMove
+      const [balance, gas, fees, nonce] = await Promise.all([
+        publicClient.getBalance({ address: sessionAddr }),
         estimateTightGas({
           address: CONTRACT_ADDRESSES.game as Address,
           abi: MonadianGameArtifact.abi,
           functionName: 'makeMove',
           args: [roundId, pieceSlot, x, y],
-          account: this.sessionAccount!.address,
+          account: sessionAddr,
+          extraCushion: 25_000n,
         }),
         estimateTightFees(),
+        this.getMonotonicSessionNonce(sessionAddr),
       ]);
 
-      const hash = await sessionWalletClient.writeContract({
-        address: CONTRACT_ADDRESSES.game as Address,
-        abi: MonadianGameArtifact.abi,
-        functionName: 'makeMove',
-        args: [roundId, pieceSlot, x, y],
-        ...(gas ? { gas } : {}),
-        ...(fees.maxFeePerGas ? { maxFeePerGas: fees.maxFeePerGas } : {}),
-        ...(fees.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fees.maxPriorityFeePerGas } : {}),
+      const maxFeeCap = fees.maxFeePerGas ?? 150_000_000_000n;
+      const requiredWei = gas * maxFeeCap;
+      if (balance < requiredWei) {
+        throw new Error('Saldo gas session key terlalu rendah — isi gas tipis (+0.25 MON) untuk 0-popup');
+      }
+      if (balance < requiredWei * 3n) {
+        await this.waitReserveBalanceSettle(this.lastSessionTxAt, sessionAddr);
+      }
+
+      const sessionWalletClient = createWalletClient({
+        account: this.sessionAccount,
+        chain: monadTestnet,
+        transport: sessionRpcTransport,
       });
 
-      // Tunggu konfirmasi 1 blok Monad (~0.3s) agar nonce berikutnya tidak bentrok aturan reserve balance
-      const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      this.lastSessionTxAt = Date.now();
-      if (receipt.status !== 'success') {
-        throw new Error('Langkah makeMove ditolak on-chain (kemungkinan tabrakan Glitch Stone)');
+      try {
+        const hash = await sessionWalletClient.writeContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'makeMove',
+          args: [roundId, pieceSlot, x, y],
+          gas,
+          nonce,
+          ...(fees.maxFeePerGas ? { maxFeePerGas: fees.maxFeePerGas } : {}),
+          ...(fees.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fees.maxPriorityFeePerGas } : {}),
+        });
+        this.nextSessionNonce = nonce + 1;
+
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash,
+          timeout: SESSION_RECEIPT_TIMEOUT_MS,
+        });
+        this.lastSessionTxAt = Date.now();
+        if (receipt.status !== 'success') {
+          this.nextSessionNonce = null;
+          throw new Error('Langkah makeMove ditolak on-chain (kemungkinan tabrakan Glitch Stone)');
+        }
+        return hash;
+      } catch (err) {
+        this.nextSessionNonce = null;
+        throw err;
       }
-      return hash;
     });
   }
 
@@ -1324,44 +1449,66 @@ export class SessionKeyManager {
     }
 
     return this.enqueueSessionTx(async () => {
-      const balance = await publicClient.getBalance({ address: this.sessionAccount!.address });
-      if (balance === 0n) {
-        throw new Error('Saldo gas session key 0 MON');
+      if (!this.sessionAccount) {
+        throw new Error('Session key tidak aktif');
       }
+      const sessionAddr = this.sessionAccount.address;
 
-      const sessionWalletClient = createWalletClient({
-        account: this.sessionAccount!,
-        chain: monadTestnet,
-        transport: sessionRpcTransport,
-      });
-
-      const [gas, fees] = await Promise.all([
+      const [balance, gas, fees, nonce] = await Promise.all([
+        publicClient.getBalance({ address: sessionAddr }),
         estimateTightGas({
           address: CONTRACT_ADDRESSES.game as Address,
           abi: MonadianGameArtifact.abi,
           functionName: 'fireWeapon',
           args: [roundId, target, weapon, targetBitPosition],
-          account: this.sessionAccount!.address,
+          account: sessionAddr,
         }),
         estimateTightFees(),
+        this.getMonotonicSessionNonce(sessionAddr),
       ]);
 
-      const hash = await sessionWalletClient.writeContract({
-        address: CONTRACT_ADDRESSES.game as Address,
-        abi: MonadianGameArtifact.abi,
-        functionName: 'fireWeapon',
-        args: [roundId, target, weapon, targetBitPosition],
-        ...(gas ? { gas } : {}),
-        ...(fees.maxFeePerGas ? { maxFeePerGas: fees.maxFeePerGas } : {}),
-        ...(fees.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fees.maxPriorityFeePerGas } : {}),
+      const maxFeeCap = fees.maxFeePerGas ?? 150_000_000_000n;
+      const requiredWei = gas * maxFeeCap;
+      if (balance < requiredWei) {
+        throw new Error('Saldo gas session key terlalu rendah');
+      }
+      if (balance < requiredWei * 3n) {
+        await this.waitReserveBalanceSettle(this.lastSessionTxAt, sessionAddr);
+      }
+
+      const sessionWalletClient = createWalletClient({
+        account: this.sessionAccount,
+        chain: monadTestnet,
+        transport: sessionRpcTransport,
       });
 
-      const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      this.lastSessionTxAt = Date.now();
-      if (receipt.status !== 'success') {
-        throw new Error('Tembakan fireWeapon ditolak on-chain');
+      try {
+        const hash = await sessionWalletClient.writeContract({
+          address: CONTRACT_ADDRESSES.game as Address,
+          abi: MonadianGameArtifact.abi,
+          functionName: 'fireWeapon',
+          args: [roundId, target, weapon, targetBitPosition],
+          gas,
+          nonce,
+          ...(fees.maxFeePerGas ? { maxFeePerGas: fees.maxFeePerGas } : {}),
+          ...(fees.maxPriorityFeePerGas ? { maxPriorityFeePerGas: fees.maxPriorityFeePerGas } : {}),
+        });
+        this.nextSessionNonce = nonce + 1;
+
+        const receipt = await publicClient.waitForTransactionReceipt({
+          hash,
+          timeout: SESSION_RECEIPT_TIMEOUT_MS,
+        });
+        this.lastSessionTxAt = Date.now();
+        if (receipt.status !== 'success') {
+          this.nextSessionNonce = null;
+          throw new Error('Tembakan fireWeapon ditolak on-chain');
+        }
+        return hash;
+      } catch (err) {
+        this.nextSessionNonce = null;
+        throw err;
       }
-      return hash;
     });
   }
 
