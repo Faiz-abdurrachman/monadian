@@ -31,8 +31,8 @@ export const HandTray: React.FC<HandTrayProps> = ({
   const { language } = useLanguage();
 
   return (
-    // Section - Bottom Kawaii Block Spawner Dock (Figma Exact Match)
-    <div className="w-full max-w-[390px] mx-auto px-3 py-2.5 bg-white border-2 border-[#FFD8E2] rounded-[32px] sm:rounded-[36px] shadow-[0_12px_32px_rgba(255,180,200,0.3)] flex justify-between items-center gap-2.5 sm:gap-3 select-none relative z-20">
+    // Section - Bottom Kawaii Block Spawner Dock (Unified Sakura Kinetic Clay)
+    <div className="clay-card w-full max-w-[390px] mx-auto px-3 py-2.5 rounded-[32px] sm:rounded-[36px] flex justify-between items-center gap-2.5 sm:gap-3 select-none relative z-20">
       {pieces.map((pieceId, slot) => {
         const piece = PIECES[pieceId];
         const isUsed = used[slot];

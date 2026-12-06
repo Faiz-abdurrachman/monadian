@@ -4,8 +4,11 @@
 
 @layer base {
   body {
-    background-color: #0b0713;
-    font-family: 'Rajdhani', sans-serif;
+    background-color: #FFF6F8;
+    font-family: 'Quicksand', sans-serif;
+    color: #241022;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 }
 
@@ -13,7 +16,7 @@
   font-family: 'Orbitron', monospace;
 }
 
-/* Custom glow utility */
+/* Custom glow utilities */
 .glow-purple {
   box-shadow: 0 0 15px rgba(131, 110, 249, 0.4);
 }
@@ -35,6 +38,259 @@
 .scrollbar-none {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* ========================================================================== */
+/* SAKURA KINETIC CLAY DESIGN SYSTEM (MotionSites x Monadian Candy Arcade)    */
+/* ========================================================================== */
+
+/* Rounded 8x8-inspired architectural tile grid (Light Sakura Canvas) */
+.motion-tile-grid {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='68' height='68' viewBox='0 0 68 68'%3E%3Crect x='3' y='3' width='62' height='62' rx='16' fill='none' stroke='%23FF6B94' stroke-opacity='0.14' stroke-width='1.25'/%3E%3C/svg%3E");
+  background-size: 68px 68px;
+}
+
+/* Rounded architectural tile grid (Dark Velvet Berry Showcase Cards) */
+.motion-tile-grid-dark {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Crect x='2.5' y='2.5' width='51' height='51' rx='13' fill='none' stroke='%23FF6B9D' stroke-opacity='0.18' stroke-width='1.1'/%3E%3C/svg%3E");
+  background-size: 56px 56px;
+}
+
+/* Mouse-reactive kinetic spotlight layer (uses --mx / --my CSS custom props) */
+.motion-spotlight {
+  background: radial-gradient(
+    460px circle at var(--mx, 50%) var(--my, 30%),
+    rgba(255, 77, 136, 0.16),
+    rgba(255, 190, 120, 0.08) 42%,
+    transparent 72%
+  );
+}
+
+/* Kinetic gradient border badge (MotionSites radial mask technique) */
+.motion-gradient-pill {
+  position: relative;
+  isolation: isolate;
+}
+.motion-gradient-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  padding: 1.5px;
+  background: linear-gradient(110deg, #FF3B7F, #FFB347, #A855F7, #38BDF8, #FF3B7F);
+  background-size: 260% 260%;
+  animation: gradientShift 5s ease infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Kinetic animated gradient display text */
+.kinetic-gradient-text {
+  background-image: linear-gradient(105deg, #FF2E63 0%, #FF6B4A 32%, #A855F7 68%, #FF2E63 100%);
+  background-size: 220% 220%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradientShift 5.5s ease infinite;
+}
+
+/* Soft Claymorphic Card Surface (Light Sakura) */
+.clay-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 246, 249, 0.92) 100%);
+  border: 2px solid #FFD4E2;
+  box-shadow:
+    0 18px 45px rgba(255, 92, 138, 0.16),
+    0 4px 0 rgba(252, 200, 218, 0.7),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Dramatic Velvet-Berry Showcase Card (High-contrast MotionSites nod) */
+.clay-card-velvet {
+  background: radial-gradient(circle at 20% 0%, #34112B 0%, #1B0917 58%, #130611 100%);
+  border: 2px solid rgba(255, 117, 160, 0.34);
+  box-shadow:
+    0 22px 54px rgba(36, 10, 28, 0.28),
+    0 5px 0 rgba(48, 15, 39, 0.85),
+    inset 0 1px 0 rgba(255, 180, 210, 0.28);
+}
+
+/* Glossy hover shine sweep on primary 3D buttons & ready weapons */
+.shine-sweep {
+  position: relative;
+  overflow: hidden;
+}
+.shine-sweep::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  left: -75%;
+  width: 48%;
+  height: 160%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  pointer-events: none;
+  transition: left 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shine-sweep:hover::after {
+  left: 135%;
+}
+
+/* Tactile Candy Hover Lift */
+.candy-hover {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 220ms ease;
+}
+.candy-hover:hover {
+  transform: translateY(-3px);
+}
+.candy-hover:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Keyframes */
+@keyframes gradientShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes floatGentle {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-9px) rotate(1.5deg); }
+}
+
+@keyframes floatOrbitA {
+  0%, 100% { transform: translate(0px, 0px) rotate(-6deg); }
+  50% { transform: translate(6px, -12px) rotate(5deg); }
+}
+
+@keyframes floatOrbitB {
+  0%, 100% { transform: translate(0px, 0px) rotate(7deg); }
+  50% { transform: translate(-8px, -10px) rotate(-5deg); }
+}
+
+@keyframes floatOrbitC {
+  0%, 100% { transform: translate(0px, 0px) rotate(-3deg); }
+  50% { transform: translate(5px, 10px) rotate(7deg); }
+}
+
+@keyframes bunnySquish {
+  0% { transform: scale(1, 1) translateY(0); }
+  25% { transform: scale(1.12, 0.86) translateY(8px); }
+  55% { transform: scale(0.93, 1.09) translateY(-14px) rotate(-2deg); }
+  80% { transform: scale(1.04, 0.97) translateY(2px) rotate(1deg); }
+  100% { transform: scale(1, 1) translateY(0) rotate(0deg); }
+}
+
+@keyframes earWiggleLeft {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(-11deg); }
+}
+
+@keyframes earWiggleRight {
+  0%, 100% { transform: rotate(4deg); }
+  50% { transform: rotate(11deg); }
+}
+
+@keyframes marqueeGlide {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+@keyframes modalSpringIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(16px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.02) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes fadeInSoft {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes popScoreFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -34px) scale(0.95);
+  }
+}
+
+@keyframes speechPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.75) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.05) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-float-gentle {
+  animation: floatGentle 4.6s ease-in-out infinite;
+}
+.animate-orbit-a {
+  animation: floatOrbitA 5.2s ease-in-out infinite;
+}
+.animate-orbit-b {
+  animation: floatOrbitB 6s ease-in-out infinite;
+}
+.animate-orbit-c {
+  animation: floatOrbitC 5.6s ease-in-out infinite;
+}
+.animate-bunny-squish {
+  animation: bunnySquish 0.52s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.animate-ear-left {
+  animation: earWiggleLeft 2.8s ease-in-out infinite;
+}
+.animate-ear-right {
+  animation: earWiggleRight 2.8s ease-in-out infinite;
+}
+.animate-marquee {
+  animation: marqueeGlide 26s linear infinite;
+}
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+.animate-modal-pop {
+  animation: modalSpringIn 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-fadeIn {
+  animation: fadeInSoft 180ms ease-out forwards;
+}
+.animate-pop-score {
+  animation: popScoreFloat 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-speech-pop {
+  animation: speechPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
 /* ========================================================================== */
@@ -142,3 +398,22 @@
   }
 }
 
+/* ========================================================================== */
+/* ACCESSIBILITY: REDUCED MOTION COMPLIANCE                                   */
+/* ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-gentle,
+  .animate-orbit-a,
+  .animate-orbit-b,
+  .animate-orbit-c,
+  .animate-ear-left,
+  .animate-ear-right,
+  .animate-marquee,
+  .kinetic-gradient-text,
+  .motion-gradient-pill::before {
+    animation: none !important;
+  }
+  .candy-hover:hover {
+    transform: none !important;
+  }
+}

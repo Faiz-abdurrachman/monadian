@@ -92,25 +92,27 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const canClaimPrize = Boolean(onClaimPrize) && prizeMon > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fadeIn font-quicksand select-none">
-      <div className="relative w-full max-w-[340px] sm:max-w-[365px] flex flex-col items-center">
-        {/* TOP BUNNY EARS */}
-        <div className="absolute -top-6 left-0 right-0 flex items-center justify-center gap-5 pointer-events-none z-0">
-          <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2">
-            <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/50" />
+    <div className="fixed inset-0 z-50 bg-[#241022]/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn font-quicksand select-none">
+      <div className="relative w-full max-w-[350px] sm:max-w-[375px] flex flex-col items-center animate-modal-pop">
+        {/* TOP ANIMATED BUNNY EARS */}
+        <div className="absolute -top-6 left-0 right-0 flex items-center justify-center gap-6 pointer-events-none z-0">
+          <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-left origin-bottom">
+            <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/55" />
           </div>
-          <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2">
-            <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/50" />
+          <div className="w-7 h-10 rounded-t-full bg-white border-2 border-[#FF758F] shadow-xs flex items-center justify-center pt-2 animate-ear-right origin-bottom">
+            <div className="w-3.5 h-6 rounded-t-full bg-[#FF8DA1]/55" />
           </div>
         </div>
 
-        {/* Main Card */}
-        <div className="relative z-10 w-full bg-white border-2 border-[#FFD8E3] rounded-[38px] sm:rounded-[42px] pt-8 pb-7 px-6 sm:pt-9 sm:pb-8 sm:px-7 shadow-[0_22px_65px_rgba(255,160,185,0.45)] flex flex-col items-center text-center text-[#241022]">
+        {/* Main Clay Card */}
+        <div className="clay-card relative z-10 w-full rounded-[38px] sm:rounded-[42px] pt-8 pb-7 px-6 sm:pt-9 sm:pb-8 sm:px-7 flex flex-col items-center text-center text-[#241022]">
           {/* Header Title */}
-          <h2 className="font-comfortaa font-bold text-[24px] sm:text-[27px] text-[#241022] tracking-tight uppercase leading-none mb-1">
-            {isWinner
-              ? (language === 'id' ? 'VICTORY ROYALE!' : 'VICTORY ROYALE!')
-              : (language === 'id' ? 'GAME OVER' : 'GAME OVER')}
+          <h2
+            className={`font-fredoka font-bold text-[28px] sm:text-[31px] tracking-tight uppercase leading-none mb-1.5 ${
+              isWinner ? 'kinetic-gradient-text' : 'text-[#241022]'
+            }`}
+          >
+            {isWinner ? 'VICTORY ROYALE!' : 'GAME OVER'}
           </h2>
           <p className="text-xs font-bold text-[#795B6B] mb-3.5">
             {isWinner
@@ -120,7 +122,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
           {/* Stats Pill Row */}
           <div className="flex items-center justify-center gap-2 sm:gap-2.5 w-full mb-3.5">
-            <div className="flex-1 bg-[#FFEBF1] border border-[#FCD2DF] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-xs">
+            <div className="flex-1 bg-[#FFEBF1] border border-[#FCD2DF] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-2xs">
               <span className="text-[10px] sm:text-[11px] font-comfortaa font-bold uppercase tracking-wider text-[#795B6B]">
                 SCORE
               </span>
@@ -129,7 +131,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               </span>
             </div>
 
-            <div className="flex-1 bg-[#FEF9C3] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-xs">
+            <div className="flex-1 bg-[#FEF9C3] border border-[#FDE047] rounded-full py-1.5 px-3 flex items-center justify-center gap-1.5 shadow-2xs">
               <span className="text-[10px] sm:text-[11px] font-comfortaa font-bold uppercase tracking-wider text-[#B45309] flex items-center gap-0.5">
                 <span>🥕</span>
                 <span>HADIAH</span>
@@ -142,7 +144,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
           {/* Secondary Stats Grid */}
           <div className="w-full grid grid-cols-2 gap-2 mb-3 text-left">
-            <div className="p-2.5 bg-[#FFF5F8] rounded-[18px] border border-[#FEDCE6]">
+            <div className="p-2.5 bg-white/90 rounded-[18px] border border-[#FEDCE6] shadow-2xs">
               <span className="text-[10px] font-comfortaa font-bold text-[#795B6B] block">
                 💖 Kombo Terbaik
               </span>
@@ -150,7 +152,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 {maxCombo}x Combo
               </span>
             </div>
-            <div className="p-2.5 bg-[#FFF5F8] rounded-[18px] border border-[#FEDCE6]">
+            <div className="p-2.5 bg-white/90 rounded-[18px] border border-[#FEDCE6] shadow-2xs">
               <span className="text-[10px] font-comfortaa font-bold text-[#795B6B] block">
                 ⚡ Sabotase Keluar
               </span>
@@ -160,10 +162,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </div>
           </div>
 
-          {/* Monad Finality Badge (Verified 2026 spec: 0.3s / 300ms block time) */}
+          {/* Monad Finality Badge */}
           <div className="w-full py-1 px-3 rounded-full bg-pink-50 border border-pink-200 flex items-center justify-between text-[10px] font-comfortaa font-bold text-[#795B6B] mb-4">
             <span>⚡ Monad Sub-Second Finality</span>
-            <span className="text-[#FF4D6D]">0.3s BLOCK</span>
+            <span className="text-[#FF4D6D] font-extrabold">0.3s BLOCK</span>
           </div>
 
           {/* ACTION BUTTONS */}
@@ -175,7 +177,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   data-claim-prize-btn
                   onClick={handleClaim}
                   disabled={isClaiming}
-                  className="w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#F59E0B] text-[#78350F] border-b-[6px] border-[#B45309] shadow-[0_12px_28px_rgba(245,158,11,0.4)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase mb-3 select-none disabled:opacity-75"
+                  className="shine-sweep w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#F59E0B] via-[#FBBF24] to-[#F59E0B] text-[#78350F] border-b-[6px] border-[#B45309] shadow-[0_14px_30px_rgba(245,158,11,0.42)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-base sm:text-lg tracking-wider uppercase mb-3 select-none disabled:opacity-75"
                 >
                   {isClaiming ? (
                     <>
@@ -233,7 +235,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <button
                 type="button"
                 onClick={onRestart}
-                className="w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-[#FF5C7A] text-white border-b-[6px] border-[#D81B60] shadow-[0_12px_28px_rgba(255,92,122,0.38)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-lg sm:text-xl tracking-wider uppercase mb-3 select-none"
+                className="shine-sweep w-full h-14 sm:h-[58px] rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#FF5E7C] via-[#FF3B66] to-[#E11D48] text-white border-b-[6px] border-[#B9123B] shadow-[0_14px_30px_rgba(255,59,102,0.4)] hover:brightness-105 active:translate-y-1 active:border-b-[2px] transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-black text-lg sm:text-xl tracking-wider uppercase mb-3 select-none"
               >
                 <RotateCcw className="w-5 h-5 stroke-[2.5]" />
                 <span>{language === 'id' ? 'MAIN LAGI' : 'PLAY AGAIN'}</span>
@@ -252,7 +254,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </>
           )}
 
-          {/* Sweep leftover Session Key gas back to main wallet (explicit 21k gas) */}
+          {/* Sweep leftover Session Key gas back to main wallet */}
           {hasSweepableGas && (
             <button
               type="button"
@@ -261,10 +263,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               className="w-full py-2 mt-1 mb-1 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-comfortaa font-bold text-slate-600 cursor-pointer disabled:opacity-60"
             >
               {isSweepingGas
-                ? (language === 'id' ? 'Menarik sisa gas...' : 'Sweeping gas...')
-                : (language === 'id'
-                    ? `↩ Tarik Sisa Gas Session (${Number(sessionBalanceMon).toFixed(4)} MON)`
-                    : `↩ Sweep Session Gas (${Number(sessionBalanceMon).toFixed(4)} MON)`)}
+                ? language === 'id'
+                  ? 'Menarik sisa gas...'
+                  : 'Sweeping gas...'
+                : language === 'id'
+                ? `↩ Tarik Sisa Gas Session (${Number(sessionBalanceMon).toFixed(4)} MON)`
+                : `↩ Sweep Session Gas (${Number(sessionBalanceMon).toFixed(4)} MON)`}
             </button>
           )}
 

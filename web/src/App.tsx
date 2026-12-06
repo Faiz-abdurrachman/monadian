@@ -13,6 +13,7 @@ import { CreateArenaModal, ArenaConfig } from './components/CreateArenaModal';
 import { HostArenaView } from './components/HostArenaView';
 import { CameraQrScannerModal } from './components/CameraQrScannerModal';
 import { FaucetModal } from './components/FaucetModal';
+import { AmbientPlayStage } from './components/AmbientPlayStage';
 import { formatEther, type Address } from 'viem';
 import {
   CombatAttack,
@@ -2440,12 +2441,13 @@ export function App() {
   const draggedTheme = CANDY_THEMES[draggedThemeIdx % CANDY_THEMES.length];
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] w-full bg-gradient-to-br from-[#FFF8F7] via-[#FFE4E8] to-[#FFF0F3] text-[#2F121A] flex items-center justify-center p-0 sm:p-4 lg:p-6 select-none font-quicksand relative overflow-hidden">
-      {/* Ambient Blossom & Strawberry Lighting Blobs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-pink-300/30 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-rose-300/25 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute top-8 left-8 text-pink-300/50 text-2xl pointer-events-none select-none">🌸</div>
-      <div className="absolute bottom-8 right-8 text-pink-300/50 text-2xl pointer-events-none select-none">✨</div>
+    <div
+      className={`h-[100dvh] max-h-[100dvh] w-full bg-gradient-to-br from-[#FFF6F8] via-[#FFE6EE] to-[#FFF4EC] text-[#2F121A] flex items-center justify-center select-none font-quicksand relative overflow-hidden ${
+        currentView === 'lobby' ? 'p-0' : 'p-0 sm:p-4 lg:p-6'
+      }`}
+    >
+      {/* Ambient Living Sakura Tile-Grid & Candy Stage behind Host & Game Cabinets */}
+      {currentView !== 'lobby' && <AmbientPlayStage />}
 
       {/* Floating Drag Proxy Follower (1:1 Board Socket Scale, Zero Finger Obstruction) */}
       {isDragging && draggedPiece && dragCoords && (
@@ -2487,14 +2489,21 @@ export function App() {
         </div>
       )}
 
-      {/* App Main View Container (Clean Centered Mobile Canvas, Zero Side Clutter) */}
-      <div className="w-full h-full min-h-[100dvh] flex items-center justify-center z-10 p-0 sm:py-3">
-        {/* CENTER COLUMN: Clean mobile canvas (Rounded bento on desktop, edge-to-edge on mobile) */}
-        <div className={`relative w-full h-[100dvh] max-h-[100dvh] sm:h-[min(860px,96dvh)] sm:max-h-[880px] bg-[#FFF8F7] text-[#2F121A] font-quicksand rounded-none sm:rounded-[44px] border-0 sm:border-4 border-[#FBCFE8] shadow-none sm:shadow-[0_20px_60px_rgba(255,175,190,0.35)] flex flex-col justify-between items-center overflow-hidden flex-shrink-0 transition-all duration-300 ${
-          currentView === 'lobby' ? 'p-0' : 'px-2 pt-1 pb-1.5 sm:px-3 sm:py-2'
-        } ${
-          currentView === 'host' ? 'sm:w-[500px]' : 'sm:w-[410px]'
-        }`}>
+      {/* App Main View Container: Full-Stage Kinetic Playground for Lobby; Centered Tactile Cabinet for Host/Game */}
+      <div
+        className={`w-full h-full min-h-[100dvh] flex items-center justify-center z-10 ${
+          currentView === 'lobby' ? 'p-0' : 'p-0 sm:py-3'
+        }`}
+      >
+        <div
+          className={
+            currentView === 'lobby'
+              ? 'relative w-full h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden'
+              : `relative w-full h-[100dvh] max-h-[100dvh] sm:h-[min(860px,96dvh)] sm:max-h-[880px] bg-[#FFF8F7]/96 backdrop-blur-md text-[#2F121A] font-quicksand rounded-none sm:rounded-[44px] border-0 sm:border-4 border-[#FFD4E2] shadow-none sm:shadow-[0_24px_70px_rgba(255,115,155,0.3),0_8px_0_rgba(251,196,214,0.8)] flex flex-col justify-between items-center overflow-hidden flex-shrink-0 transition-all duration-300 px-2 pt-1 pb-1.5 sm:px-3 sm:py-2 ${
+                  currentView === 'host' ? 'sm:w-[500px]' : 'sm:w-[410px]'
+                }`
+          }
+        >
 
           {currentView === 'lobby' ? (
             <LobbyLandingView
