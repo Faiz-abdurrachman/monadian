@@ -927,6 +927,7 @@ export class SessionKeyManager {
     winnerTakesAll: boolean = true
   ): Promise<{ hash: Hex; roundId: bigint }> {
     const walletClient = await this.getConnectedWalletClient();
+    await this.waitReserveBalanceSettle(this.lastMainTxAt, this.userAddress);
 
     const roundConfig = {
       entryFee: parseEther(entryFeeMon),

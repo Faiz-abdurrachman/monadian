@@ -14,6 +14,7 @@ import { HostArenaView } from './components/HostArenaView';
 import { CameraQrScannerModal } from './components/CameraQrScannerModal';
 import { FaucetModal } from './components/FaucetModal';
 import { AmbientPlayStage } from './components/AmbientPlayStage';
+import { MonadianLogoMark } from './components/MonadianLogo';
 import {
   TrophyBadgeIcon,
   BlossomPetalIcon,
@@ -66,7 +67,7 @@ import {
   type FaucetClaimResult,
 } from './engine/faucet';
 import { useMonadianAuth } from './providers/AuthBridgeProvider';
-import { Pause, Music } from 'lucide-react';
+import { Pause, Music, Check, Loader2 } from 'lucide-react';
 import { useLanguage } from './locales/LanguageContext';
 
 const INITIAL_OPPONENTS: OpponentState[] = Array.from({ length: 15 }, (_, i) => ({
@@ -236,7 +237,13 @@ export function App() {
   const lastAppliedBlockRef = useRef<number>(0);
   const clearAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [arenaSetupState, setArenaSetupState] = useState<{
+    title: string;
+    subtitle: string;
+    steps: { id: string; label: string; status: 'done' | 'active' | 'pending' }[];
+  } | null>(null);
   const fundingInFlightRef = useRef<boolean>(false);
+  const creatingArenaRef = useRef<boolean>(false);
   const activeUserRef = useRef<string | null>(userAddress);
   activeUserRef.current = userAddress;
 
@@ -2161,6 +2168,8 @@ export function App() {
 
   // Tournament Arena Creation & Match Flow (Mendukung P2P Buy-In DAN Sponsored Bounty Gratis!)
   const handleCreateArena = async (config: ArenaConfig) => {
+    if (creatingArenaRef.current) return;
+    creatingArenaRef.current = true;
     setIsCreateArenaOpen(false);
 
     const isSponsored = config.poolType === 'sponsored';
@@ -2169,7 +2178,25 @@ export function App() {
     const entryFeeNum = isSponsored ? 0 : Number(entryFeeStr || '0');
     let createdRoundId: bigint | null = null;
 
-    // Trigger REAL on-chain: auto-fund Session Key SEBELUM createRound (+ depositSponsorBounty bila Sponsored) + host joinRoundWithSession!
+    const isGoogleWallet =
+      authMethod === 'google' || sessionEngine.getAuthMethod() === 'google';
+
+    const setStepStatus = (
+      stepId: string,
+      status: 'done' | 'active' | 'pending'
+    ) => {
+      setArenaSetupState((prev) =>
+        prev
+          ? {
+              ...prev,
+              steps: prev.steps.map((s) =>
+                s.id === stepId ? { ...s, status } : s
+              ),
+            }
+          : prev
+      );
+    };
+
     try {
       let hostAddr = sessionEngine.getUserAddress();
       if (!hostAddr) {
@@ -2178,19 +2205,74 @@ export function App() {
         setAuthMethod('wallet');
       }
 
-      // FE-H8: Isi gas Session Key host SEBELUM membuka ronde agar 100% siap bila lawan langsung join 1v1
-      const hostGasReady = await ensureSessionKeyGas(hostAddr, entryFeeNum + sponsorPotNum);
+      // Cek dulu apakah Session Key sudah punya cukup gas (>= 0.06 MON) agar tidak tampilkan langkah top-up sia-sia
+      const [sessPreBal, mainPreBal] = await Promise.all([
+        sessionEngine.getSessionBalance().catch(() => ({ wei: 0n, mon: '0' })),
+        sessionEngine.getMainWalletBalance(hostAddr).catch(() => ({ wei: 0n, mon: '0' })),
+      ]);
+      const needsGasTopUp =
+        Number(sessPreBal.mon) < 0.06 &&
+        Number(mainPreBal.mon) >= entryFeeNum + sponsorPotNum + 0.35;
 
-      showNotice(
-        language === 'id'
-          ? isSponsored
-            ? `Konfirmasi pembuatan arena Sponsor Gratis (Pot ${config.sponsorPotMon} MON)...`
-            : `Konfirmasi pembuatan arena on-chain (${entryFeeStr} MON)...`
-          : isSponsored
-          ? `Confirm Free-Entry Sponsored Arena (Pot ${config.sponsorPotMon} MON)...`
-          : `Confirm on-chain arena creation (${entryFeeStr} MON)...`,
-        0
-      );
+      const steps: { id: string; label: string; status: 'done' | 'active' | 'pending' }[] = [];
+      if (needsGasTopUp) {
+        steps.push({
+          id: 'gas',
+          label:
+            language === 'id'
+              ? 'Menyiapkan gas Session Key (+0.25 MON)'
+              : 'Funding Session Key gas (+0.25 MON)',
+          status: 'active',
+        });
+      }
+      steps.push({
+        id: 'create',
+        label:
+          language === 'id'
+            ? 'Mendaftarkan arena di Monad'
+            : 'Creating arena on Monad',
+        status: needsGasTopUp ? 'pending' : 'active',
+      });
+      if (isSponsored && sponsorPotNum > 0) {
+        steps.push({
+          id: 'bounty',
+          label:
+            language === 'id'
+              ? `Menyetor Sponsor Bounty (${config.sponsorPotMon} MON)`
+              : `Depositing Sponsor Bounty (${config.sponsorPotMon} MON)`,
+          status: 'pending',
+        });
+      }
+      steps.push({
+        id: 'join',
+        label:
+          language === 'id'
+            ? 'Mengaktifkan Host & Session Key'
+            : 'Joining as Host & activating Session Key',
+        status: 'pending',
+      });
+
+      setArenaSetupState({
+        title:
+          language === 'id' ? 'Menyiapkan Arena On-Chain' : 'Preparing On-Chain Arena',
+        subtitle: isGoogleWallet
+          ? language === 'id'
+            ? 'Transaksi dijalankan otomatis lewat wallet Google kamu. Mohon tunggu sebentar.'
+            : 'Transactions are signing automatically with your Google wallet. One moment.'
+          : language === 'id'
+          ? 'Konfirmasi setiap langkah di wallet kamu untuk membuka ruang QR.'
+          : 'Approve each step in your wallet to open the QR lobby.',
+        steps,
+      });
+
+      // FE-H8: Isi gas Session Key host SEBELUM membuka ronde agar 100% siap bila lawan langsung join 1v1
+      let hostGasReady = Number(sessPreBal.mon) >= 0.06;
+      if (needsGasTopUp) {
+        hostGasReady = await ensureSessionKeyGas(hostAddr, entryFeeNum + sponsorPotNum);
+        setStepStatus('gas', 'done');
+        setStepStatus('create', 'active');
+      }
+
       const { hash, roundId } = await sessionEngine.createRound(
         entryFeeStr,
         config.maxPlayers,
@@ -2199,6 +2281,7 @@ export function App() {
         config.prizeScheme === 'winnerTakesAll'
       );
       createdRoundId = roundId;
+      setStepStatus('create', 'done');
 
       const connectedAddr = sessionEngine.getUserAddress() || hostAddr;
       if (connectedAddr) {
@@ -2221,58 +2304,56 @@ export function App() {
         roomName: `Monadian Arena #${roundId.toString()}`,
       });
       setJoinedPlayers([hostLabel]);
-      // FE-H8: Pindah ke layar HostArenaView HANYA setelah createRound dikonfirmasi on-chain!
-      setCurrentView('host');
 
       if (isSponsored && sponsorPotNum > 0) {
-        showNotice(
-          language === 'id'
-            ? `🎁 Ronde #${roundId.toString()} terbuat! Menyetor Sponsor Bounty ${config.sponsorPotMon} MON ke MonadianVault...`
-            : `🎁 Round #${roundId.toString()} created! Depositing ${config.sponsorPotMon} MON Sponsor Bounty to Vault...`,
-          0
-        );
+        setStepStatus('bounty', 'active');
         await sessionEngine.depositSponsorBounty(roundId, config.sponsorPotMon);
+        setStepStatus('bounty', 'done');
       }
 
-      showNotice(
-        language === 'id'
-          ? `✅ Ronde #${roundId.toString()} siap! Mendaftarkan host & mengotorisasi Session Key...`
-          : `✅ Round #${roundId.toString()} ready! Joining as host & authorizing Session Key...`,
-        0
-      );
-
+      setStepStatus('join', 'active');
       await sessionEngine.joinRound(roundId);
+      setStepStatus('join', 'done');
+
       const info = await sessionEngine.getRoundOnChainInfo(roundId);
       setJoinedPlayers(info.players.map((addr) => `${addr.slice(0, 6)}...${addr.slice(-4)}`));
       await refreshOnChainBalances(connectedAddr);
 
+      // Pindah ke layar HostArenaView SEKALI setelah seluruh langkah (create + bounty + join) beres!
+      setCurrentView('host');
+
       showNotice(
         language === 'id'
           ? isSponsored
-            ? `🎁 Arena Sponsor #${roundId.toString()} LIVE (Pot ${config.sponsorPotMon} MON, Tiket GRATIS)!${hostGasReady ? ' Gas Session Key siap!' : ''} | Tx: ${hash.slice(0, 8)}...`
+            ? `Arena Sponsor #${roundId.toString()} siap (Pot ${config.sponsorPotMon} MON, Tiket Gratis) · Tx ${hash.slice(0, 8)}`
             : hostGasReady
-            ? `✅ Arena #${roundId.toString()} siap & gas Session Key terisi otomatis! Bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
-            : `✅ Arena #${roundId.toString()} siap! Isi gas Session Key & bagikan QR ke lawan | Tx: ${hash.slice(0, 8)}...`
+            ? `Arena #${roundId.toString()} siap. Bagikan QR atau tautan ke lawan · Tx ${hash.slice(0, 8)}`
+            : `Arena #${roundId.toString()} siap. Isi gas Session Key & bagikan QR · Tx ${hash.slice(0, 8)}`
           : isSponsored
-          ? `🎁 Sponsored Arena #${roundId.toString()} LIVE (${config.sponsorPotMon} MON Pot, FREE Entry)!${hostGasReady ? ' Session gas ready!' : ''} | Tx: ${hash.slice(0, 8)}...`
+          ? `Sponsored Arena #${roundId.toString()} live (${config.sponsorPotMon} MON Pot, Free Entry) · Tx ${hash.slice(0, 8)}`
           : hostGasReady
-          ? `✅ Arena #${roundId.toString()} live & Session Key auto-funded! Share QR with rivals | Tx: ${hash.slice(0, 8)}...`
-          : `✅ Arena #${roundId.toString()} live! Fund Session Key & share QR with rivals | Tx: ${hash.slice(0, 8)}...`,
-        5000
+          ? `Arena #${roundId.toString()} ready. Share QR or link with rivals · Tx ${hash.slice(0, 8)}`
+          : `Arena #${roundId.toString()} ready. Fund Session Key & share QR · Tx ${hash.slice(0, 8)}`,
+        4500
       );
     } catch (err: any) {
       console.warn('Create arena wallet prompt note:', err);
-      // FE-H8: Jika roundId sudah terbuat (dan mungkin sudah berisi Sponsor Bounty), JANGAN hapus activeRoundId agar host tetap bisa klik Batalkan & Refund!
+      // FE-H8: Jika roundId sudah terbuat (dan mungkin sudah berisi Sponsor Bounty), tetap buka HostArenaView agar host bisa klik Batalkan & Refund!
       if (createdRoundId === null) {
         setActiveRoundId(null);
         setRoundCreatorAddress(null);
+      } else {
+        setCurrentView('host');
       }
       showNotice(
         language === 'id'
-          ? `⚠️ Gagal mendaftar on-chain: ${err?.shortMessage || err?.message || 'Transaksi dibatalkan'}`
-          : `⚠️ On-chain registration failed: ${err?.shortMessage || err?.message || 'Transaction cancelled'}`,
+          ? `Gagal menyiapkan arena on-chain: ${err?.shortMessage || err?.message || 'Transaksi dibatalkan'}`
+          : `On-chain arena setup failed: ${err?.shortMessage || err?.message || 'Transaction cancelled'}`,
         4500
       );
+    } finally {
+      setArenaSetupState(null);
+      creatingArenaRef.current = false;
     }
   };
 
@@ -2453,14 +2534,16 @@ export function App() {
   const draggedThemeIdx = draggedSlot !== null ? getPieceThemeIndex(pieces[draggedSlot], draggedSlot) : 0;
   const draggedTheme = CANDY_THEMES[draggedThemeIdx % CANDY_THEMES.length];
 
+  const isFullStageView = currentView === 'lobby' || currentView === 'host';
+
   return (
     <div
       className={`h-[100dvh] max-h-[100dvh] w-full bg-gradient-to-br from-[#FFF6F8] via-[#FFE6EE] to-[#FFF4EC] text-[#2F121A] flex items-center justify-center select-none font-quicksand relative overflow-hidden ${
-        currentView === 'lobby' ? 'p-0' : 'p-0 sm:p-4 lg:p-6'
+        isFullStageView ? 'p-0' : 'p-0 sm:p-4 lg:p-6'
       }`}
     >
-      {/* Ambient Living Sakura Tile-Grid & Candy Stage behind Host & Game Cabinets */}
-      {currentView !== 'lobby' && <AmbientPlayStage />}
+      {/* Ambient Living Sakura Tile-Grid & Candy Stage behind Game Cabinet */}
+      {!isFullStageView && <AmbientPlayStage />}
 
       {/* Floating Drag Proxy Follower (1:1 Board Socket Scale, Zero Finger Obstruction) */}
       {isDragging && draggedPiece && dragCoords && (
@@ -2502,19 +2585,17 @@ export function App() {
         </div>
       )}
 
-      {/* App Main View Container: Full-Stage Kinetic Playground for Lobby; Centered Tactile Cabinet for Host/Game */}
+      {/* App Main View Container: Full-Stage for Lobby & Host QR; Centered Tactile Cabinet for Game */}
       <div
         className={`w-full h-full min-h-[100dvh] flex items-center justify-center z-10 ${
-          currentView === 'lobby' ? 'p-0' : 'p-0 sm:py-3'
+          isFullStageView ? 'p-0' : 'p-0 sm:py-3'
         }`}
       >
         <div
           className={
-            currentView === 'lobby'
+            isFullStageView
               ? 'relative w-full h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden'
-              : `relative w-full h-[100dvh] max-h-[100dvh] sm:h-[min(860px,96dvh)] sm:max-h-[880px] bg-[#FFF8F7]/96 backdrop-blur-md text-[#2F121A] font-quicksand rounded-none sm:rounded-[44px] border-0 sm:border-4 border-[#FFD4E2] shadow-none sm:shadow-[0_24px_70px_rgba(255,115,155,0.3),0_8px_0_rgba(251,196,214,0.8)] flex flex-col justify-between items-center overflow-hidden flex-shrink-0 transition-all duration-300 px-2 pt-1 pb-1.5 sm:px-3 sm:py-2 ${
-                  currentView === 'host' ? 'sm:w-[500px]' : 'sm:w-[410px]'
-                }`
+              : 'relative w-full h-[100dvh] max-h-[100dvh] sm:h-[min(860px,96dvh)] sm:max-h-[880px] sm:w-[410px] bg-[#FFF8F7]/96 backdrop-blur-md text-[#2F121A] font-quicksand rounded-none sm:rounded-[44px] border-0 sm:border-4 border-[#FFD4E2] shadow-none sm:shadow-[0_24px_70px_rgba(255,115,155,0.3),0_8px_0_rgba(251,196,214,0.8)] flex flex-col justify-between items-center overflow-hidden flex-shrink-0 transition-all duration-300 px-2 pt-1 pb-1.5 sm:px-3 sm:py-2'
           }
         >
 
@@ -3130,6 +3211,62 @@ export function App() {
         onClaimAuto={() => handleClaimFaucet(false)}
         onRefreshBalance={() => refreshOnChainBalances(userAddress)}
       />
+
+      {/* On-Chain Arena Setup Step Progress Overlay (Anti-Slop Clean Stepper) */}
+      {arenaSetupState && (
+        <div
+          data-arena-setup-modal
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241022]/45 backdrop-blur-sm select-none font-quicksand text-[#241022]"
+        >
+          <div className="w-full max-w-[380px] rounded-[28px] bg-white border border-[#F3DCE5] shadow-[0_24px_60px_rgba(36,16,34,0.22)] p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <MonadianLogoMark size={38} />
+              <div className="min-w-0">
+                <h3 className="font-fredoka font-bold text-lg text-[#241022] leading-tight">
+                  {arenaSetupState.title}
+                </h3>
+                <p className="text-xs font-medium text-[#6D4759] mt-0.5 leading-snug">
+                  {arenaSetupState.subtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {arenaSetupState.steps.map((step, idx) => (
+                <div
+                  key={step.id}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition-colors ${
+                    step.status === 'done'
+                      ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                      : step.status === 'active'
+                      ? 'bg-[#FFF5F7] border-[#FBCFE0] text-[#241022]'
+                      : 'bg-[#FAFAFA] border-[#EFE5EA] text-[#8C6477]'
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-bold ${
+                      step.status === 'done'
+                        ? 'bg-emerald-500 text-white'
+                        : step.status === 'active'
+                        ? 'bg-[#E11D48] text-white'
+                        : 'bg-[#EFE5EA] text-[#8C6477]'
+                    }`}
+                  >
+                    {step.status === 'done' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : step.status === 'active' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      idx + 1
+                    )}
+                  </span>
+                  <span className="text-xs font-bold leading-snug">{step.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
