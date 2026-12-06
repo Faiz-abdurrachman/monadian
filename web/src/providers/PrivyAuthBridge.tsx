@@ -144,10 +144,11 @@ export const PrivyAuthBridge: React.FC<PrivyAuthBridgeProps> = ({
         appearance: {
           theme: 'light',
           accentColor: '#FF4366',
-          landingHeader: 'Monadian — Monad PvP',
-          loginMessage: 'Masuk dengan Google — Wallet Monad dibuat otomatis!',
+          landingHeader: 'Monadian · Monad PvP',
+          loginMessage: 'Masuk dengan Google. Wallet Monad dibuat otomatis.',
         },
         embeddedWallets: {
+          showWalletUIs: false,
           ethereum: {
             createOnLogin: 'users-without-wallets',
           },
