@@ -30,7 +30,7 @@ import {
   ZenRingIcon,
   FinishFlagIcon,
 } from './components/MonadianIcons';
-import { formatEther, type Address } from 'viem';
+import { formatEther, zeroHash, type Address, type Hex } from 'viem';
 import {
   CombatAttack,
   consumePlayerInbox,
@@ -55,6 +55,7 @@ import { sounds } from './engine/audio';
 import {
   sessionEngine,
   countBoardBits,
+  deriveDeterministicHand,
   AttackTypeCode,
   type AttackTypeValue,
   type WalletAuthMethod,
@@ -263,6 +264,9 @@ export function App() {
   const startingRoundRef = useRef<boolean>(false);
   const disconnectingRef = useRef<boolean>(false);
   const enteredRoundIdRef = useRef<string | null>(null);
+  const roundSeedRef = useRef<Hex | null>(null);
+  const handCycleRef = useRef<number>(0);
+  const [isHandSyncing, setIsHandSyncing] = useState<boolean>(false);
   const lastSyncedGoogleAddrRef = useRef<string | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; pointerId: number | null }>({
     x: 0,
@@ -475,7 +479,7 @@ export function App() {
    * dan dompet utama memiliki ruang cukup (>= extraReserveMon + 0.35 MON). Dilindungi mutex anti-double-fund.
    */
   const ensureSessionKeyGas = useCallback(
-    async (targetAddr?: Address | null, extraReserveMon = 0): Promise<boolean> => {
+    async (targetAddr?: Address | null, extraReserveMon = 0, silent = false): Promise<boolean> => {
       if (fundingInFlightRef.current) return false;
       fundingInFlightRef.current = true;
       try {
@@ -491,12 +495,14 @@ export function App() {
         if (mainMon < extraReserveMon + 0.35) return false;
 
         setIsFundingSession(true);
-        showNotice(
-          language === 'id'
-            ? 'Mengisi otomatis +0.25 MON gas Session Key untuk gerak 0-popup (100% bisa ditarik kembali)...'
-            : 'Auto-funding +0.25 MON Session Key gas for 0-popup moves (100% sweepable)...',
-          0
-        );
+        if (!silent) {
+          showNotice(
+            language === 'id'
+              ? 'Mengisi otomatis +0.25 MON gas Session Key untuk gerak 0-popup (100% bisa ditarik kembali)...'
+              : 'Auto-funding +0.25 MON Session Key gas for 0-popup moves (100% sweepable)...',
+            0
+          );
+        }
         await sessionEngine.fundSessionKey('0.25');
         await refreshOnChainBalances(activeAddr);
         return true;
@@ -633,15 +639,25 @@ export function App() {
     return null;
   };
 
-  // Sync 3 deterministik pieces dari kontrak MonadianGame.getHandPieces (1:1 parity on-chain)
+  // Sync 3 deterministik pieces + roundSeed & handCycle dari kontrak MonadianGame (1:1 parity on-chain)
   const syncOnChainHand = useCallback(async (roundId: bigint, playerAddr: Address) => {
     try {
-      const hand = await sessionEngine.getHandPieces(roundId, playerAddr);
+      const [hand, st] = await Promise.all([
+        sessionEngine.getHandPieces(roundId, playerAddr),
+        sessionEngine.getPlayerStateTyped(roundId, playerAddr).catch(() => null),
+      ]);
+      if (hand.roundSeed && hand.roundSeed !== zeroHash) {
+        roundSeedRef.current = hand.roundSeed;
+      }
+      if (st) {
+        handCycleRef.current = st.handCycle;
+      }
       if (hand.pieces.length === 3) {
         setPieces(hand.pieces);
         setUsed(hand.used);
         const firstUnused = hand.used.findIndex((u) => !u);
         setSelectedSlot(firstUnused === -1 ? 0 : firstUnused);
+        setIsHandSyncing(false);
       }
     } catch (err) {
       console.warn('getHandPieces sync note:', err);
@@ -703,6 +719,9 @@ export function App() {
       lastToxicCountRef.current = 0;
       lastFrostActiveRef.current = false;
       lastAppliedBlockRef.current = 0;
+      roundSeedRef.current = null;
+      handCycleRef.current = 0;
+      setIsHandSyncing(false);
       setIsFrostLocked(false);
       setIsSelfEliminated(false);
       setSelfFinishRank(0);
@@ -1212,6 +1231,9 @@ export function App() {
       sessionEngine.disconnect();
       enteredRoundIdRef.current = null;
       activeRoundIdRef.current = null;
+      roundSeedRef.current = null;
+      handCycleRef.current = 0;
+      setIsHandSyncing(false);
       lastSyncedGoogleAddrRef.current = null;
       setUserAddress(null);
       setAuthMethod(null);
@@ -1438,7 +1460,10 @@ export function App() {
           });
         }
 
-        // 4. Rekonsiliasi state diri sendiri (board, sabotageMask, toxicSlots, score, mana, hand) jika bebas mutasi in-flight
+        // 4. Simpan seed ronde deterministik (immutabel) & rekonsiliasi state diri sendiri jika bebas mutasi in-flight
+        if (snap.roundSeed && snap.roundSeed !== zeroHash) {
+          roundSeedRef.current = snap.roundSeed;
+        }
         if (isCleanSnapshot) {
           if (clearAnimTimerRef.current) {
             clearTimeout(clearAnimTimerRef.current);
@@ -1453,10 +1478,12 @@ export function App() {
           setScore(snap.selfState.score);
           setMana(snap.selfState.mana);
           setComboStreak(snap.selfState.comboStreak);
+          handCycleRef.current = snap.selfState.handCycle;
           setToxicSlots([0, 1, 2].map((i) => ((snap.effectiveToxicMask >> i) & 1) !== 0));
           if (snap.selfHand.pieces.length === 3) {
             setPieces(snap.selfHand.pieces);
             setUsed(snap.selfHand.used);
+            setIsHandSyncing(false);
             setSelectedSlot((curr) => {
               if (curr !== null && !snap.selfHand.used[curr]) return curr;
               const firstUnused = snap.selfHand.used.findIndex((u) => !u);
@@ -1822,11 +1849,27 @@ export function App() {
       return next;
     });
 
-    // 4. Auto select next unused piece or draw new hand (untuk offline saja; on-chain disinkron setelah receipt)
+    // 4. Auto select next unused piece atau respawn 3 bidak baru dalam 0ms (1:1 deterministik dengan MonadianPieces.sol!)
     const nextSlot = newUsed.findIndex((u) => !u);
     if (nextSlot === -1) {
       if (!isOnChainMatch) {
         generateNewHand();
+      } else if (roundSeedRef.current && roundSeedRef.current !== zeroHash && userAddress) {
+        const nextCycle = (handCycleRef.current + 1) & 0xffff;
+        handCycleRef.current = nextCycle;
+        const nextPieces = deriveDeterministicHand(
+          roundSeedRef.current,
+          userAddress as Address,
+          nextCycle
+        );
+        setPieces(nextPieces);
+        setUsed([false, false, false]);
+        setToxicSlots([false, false, false]);
+        setSelectedSlot(0);
+        setIsHandSyncing(false);
+      } else if (activeRoundId !== null && userAddress) {
+        setIsHandSyncing(true);
+        syncOnChainHand(activeRoundId, userAddress as Address);
       }
     } else {
       setSelectedSlot(nextSlot);
@@ -1843,6 +1886,10 @@ export function App() {
       sessionEngine
         .makeMove(moveRoundId, slot, placedX, placedY)
         .then(async () => {
+          const confirmedBlock = sessionEngine.getLastConfirmedBlock();
+          if (confirmedBlock > 0) {
+            lastAppliedBlockRef.current = Math.max(lastAppliedBlockRef.current, confirmedBlock);
+          }
           // Jangan sentuh state bila user sudah pindah ke Lobi/Solo/ronde lain, atau masih ada langkah berikutnya di antrean
           if (
             activeRoundIdRef.current !== moveRoundId ||
@@ -1855,6 +1902,9 @@ export function App() {
             const addr = userAddress as Address;
             const seqBefore = sessionEngine.getMutationSeq();
             const snap = await sessionEngine.getRoundLiveSnapshot(moveRoundId, addr);
+            if (snap.roundSeed && snap.roundSeed !== zeroHash) {
+              roundSeedRef.current = snap.roundSeed;
+            }
             if (
               activeRoundIdRef.current !== moveRoundId ||
               currentViewRef.current !== 'game' ||
@@ -1922,10 +1972,12 @@ export function App() {
             setScore(onChainSt.score);
             setMana(onChainSt.mana);
             setComboStreak(onChainSt.comboStreak);
+            handCycleRef.current = onChainSt.handCycle;
             setToxicSlots([0, 1, 2].map((i) => ((snap.effectiveToxicMask >> i) & 1) !== 0));
             if (snap.selfHand.pieces.length === 3) {
               setPieces(snap.selfHand.pieces);
               setUsed(snap.selfHand.used);
+              setIsHandSyncing(false);
               const firstUnused = snap.selfHand.used.findIndex((u) => !u);
               setSelectedSlot(firstUnused === -1 ? 0 : firstUnused);
             }
@@ -1956,6 +2008,9 @@ export function App() {
               const addr = userAddress as Address;
               const seqBefore = sessionEngine.getMutationSeq();
               const snap = await sessionEngine.getRoundLiveSnapshot(moveRoundId, addr);
+              if (snap.roundSeed && snap.roundSeed !== zeroHash) {
+                roundSeedRef.current = snap.roundSeed;
+              }
               if (
                 activeRoundIdRef.current !== moveRoundId ||
                 currentViewRef.current !== 'game' ||
@@ -1981,10 +2036,12 @@ export function App() {
               setScore(onChainSt.score);
               setMana(onChainSt.mana);
               setComboStreak(onChainSt.comboStreak);
+              handCycleRef.current = onChainSt.handCycle;
               setToxicSlots([0, 1, 2].map((i) => ((snap.effectiveToxicMask >> i) & 1) !== 0));
               if (snap.selfHand.pieces.length === 3) {
                 setPieces(snap.selfHand.pieces);
                 setUsed(snap.selfHand.used);
+                setIsHandSyncing(false);
                 const firstUnused = snap.selfHand.used.findIndex((u) => !u);
                 setSelectedSlot(firstUnused === -1 ? 0 : firstUnused);
               }
@@ -2397,6 +2454,9 @@ export function App() {
     lastToxicCountRef.current = 0;
     lastFrostActiveRef.current = false;
     lastAppliedBlockRef.current = 0;
+    roundSeedRef.current = null;
+    handCycleRef.current = 0;
+    setIsHandSyncing(false);
     setBoard(0n);
     setSabotageMask(0n);
     setCellColors(Array(64).fill(null));
@@ -2596,15 +2656,15 @@ export function App() {
             ? 'Transaksi dijalankan otomatis lewat wallet Google kamu. Mohon tunggu sebentar.'
             : 'Transactions are signing automatically with your Google wallet. One moment.'
           : language === 'id'
-          ? 'Konfirmasi setiap langkah di wallet kamu untuk membuka ruang QR.'
-          : 'Approve each step in your wallet to open the QR lobby.',
+          ? `Konfirmasi ${steps.length} langkah berurutan di wallet — saat main nanti semua gerak 0-popup.`
+          : `Approve ${steps.length} sequential steps in your wallet — gameplay moves are 0-popup.`,
         steps,
       });
 
       // FE-H8: Isi gas Session Key host SEBELUM membuka ronde agar 100% siap bila lawan langsung join 1v1
       let hostGasReady = Number(sessPreBal.mon) >= 0.06;
       if (needsGasTopUp) {
-        hostGasReady = await ensureSessionKeyGas(hostAddr, entryFeeNum + sponsorPotNum);
+        hostGasReady = await ensureSessionKeyGas(hostAddr, entryFeeNum + sponsorPotNum, true);
         setStepStatus('gas', 'done');
         setStepStatus('create', 'active');
       }
@@ -3522,6 +3582,7 @@ export function App() {
                   canFit={piecesCanFit}
                   toxicSlots={toxicSlots}
                   disabled={isSelfEliminated}
+                  isRespawning={isHandSyncing}
                   selectedSlot={selectedSlot}
                   draggedSlot={isDragging ? draggedSlot : null}
                   onSelectSlot={(slot) => setSelectedSlot(slot)}

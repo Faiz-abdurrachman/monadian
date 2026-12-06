@@ -12,6 +12,7 @@ interface HandTrayProps {
   canFit?: boolean[];
   toxicSlots?: boolean[];
   disabled?: boolean;
+  isRespawning?: boolean;
   selectedSlot: number | null;
   draggedSlot?: number | null;
   onSelectSlot: (slot: number) => void;
@@ -24,12 +25,14 @@ export const HandTray: React.FC<HandTrayProps> = ({
   canFit,
   toxicSlots,
   disabled = false,
+  isRespawning = false,
   selectedSlot,
   draggedSlot = null,
   onSelectSlot,
   onDragStart,
 }) => {
   const { language } = useLanguage();
+  const allSlotsEmpty = used.length === 3 && used.every(Boolean);
 
   return (
     // Section - Bottom Kawaii Block Spawner Dock (Plush Sakura Kinetic Clay)
@@ -45,15 +48,22 @@ export const HandTray: React.FC<HandTrayProps> = ({
         const themeIdx = getPieceThemeIndex(pieceId, slot);
         const theme = CANDY_THEMES[themeIdx % CANDY_THEMES.length];
 
-        // 1. Used Piece Slot (Clean Empty Recessed Socket)
+        // 1. Used Piece Slot (Clean Empty Recessed Socket, or gentle pulse if syncing hand)
         if (isUsed || !piece) {
+          const showSyncPulse = isRespawning && allSlotsEmpty;
           return (
             <div
               key={slot}
-              className="flex-1 h-[82px] sm:h-[90px] rounded-[22px] sm:rounded-[24px] border border-dashed border-[#FBCFE8]/75 bg-[#FFF6FA]/65 flex flex-col items-center justify-center shadow-[inset_0_2px_6px_rgba(255,160,185,0.16)] pointer-events-none"
+              className={`flex-1 h-[82px] sm:h-[90px] rounded-[22px] sm:rounded-[24px] border border-dashed border-[#FBCFE8]/75 bg-[#FFF6FA]/65 flex flex-col items-center justify-center shadow-[inset_0_2px_6px_rgba(255,160,185,0.16)] pointer-events-none ${
+                showSyncPulse ? 'animate-pulse' : ''
+              }`}
             >
               <div className="w-6 h-6 rounded-full border border-pink-200/70 bg-white/60 flex items-center justify-center">
-                <div className="w-1.5 h-1.5 rounded-full bg-pink-300/60" />
+                <div
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    showSyncPulse ? 'bg-[#FF4D79] animate-ping' : 'bg-pink-300/60'
+                  }`}
+                />
               </div>
             </div>
           );

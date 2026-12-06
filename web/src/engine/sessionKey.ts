@@ -12,13 +12,16 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
+  encodePacked,
   fallback,
   formatEther,
   http,
   isAddress,
+  keccak256,
   parseEther,
   parseEventLogs,
   zeroAddress,
+  zeroHash,
   Address,
   Hex,
 } from 'viem';
@@ -34,6 +37,7 @@ const AUTH_METHOD_STORAGE = 'monadian_auth_method';
 const NATIVE_TRANSFER_GAS = 21000n;
 const MONAD_RESERVE_SETTLE_MS = 1_500;
 const MONAD_RESERVE_THRESHOLD_WEI = 10_000_000_000_000_000_000n; // 10 MON
+const TOTAL_PIECES = 19n;
 
 // Gunakan pool RPC resmi Monad (Foundation + Ankr + MonadInfra) tanpa JSON-RPC batch array
 // agar tidak terkena cap ketat 5 batches/s, sementara Multicall3 tetap menggabungkan readContract ke 1 eth_call.
@@ -59,9 +63,9 @@ const sessionRpcTransport = resilientTransport;
 
 export const publicClient = createPublicClient({
   chain: monadTestnet,
-  ...(monadTestnet.id === 10143 ? { batch: { multicall: { wait: 30 } } } : {}),
+  ...(monadTestnet.id === 10143 ? { batch: { multicall: { wait: 25 } } } : {}),
   transport: resilientTransport,
-  pollingInterval: 700,
+  pollingInterval: 350,
 });
 
 export interface SessionKeyState {
@@ -120,9 +124,10 @@ export interface OnChainRoundSnapshot {
   winnerTakesAll: boolean;
   blockNumber: number;
   blockTimestamp: number;
+  roundSeed: Hex | null;
   players: Address[];
   selfState: OnChainPlayerState;
-  selfHand: { pieces: number[]; used: boolean[] };
+  selfHand: { pieces: number[]; used: boolean[]; roundSeed: Hex | null };
   effectiveToxicMask: number;
   pendingInbox: bigint;
   pendingToxicCharges: number;
@@ -130,6 +135,35 @@ export interface OnChainRoundSnapshot {
   rivalStates: Record<string, OnChainPlayerState>;
   rivalInboxes: Record<string, bigint>;
   rivalInboxStatuses: Record<string, OnChainInboxStatus>;
+}
+
+/**
+ * Menurunkan ID bidak (0..18) 1:1 identik dengan MonadianPieces.getDeterministicPiece on-chain
+ * sehingga 3 bidak cycle berikutnya bisa langsung muncul dalam 0ms tanpa menunggu antrean RPC.
+ */
+export function deriveDeterministicPiece(
+  roundSeed: Hex,
+  player: Address,
+  handCycle: number,
+  slotIndex: number
+): number {
+  const packed = encodePacked(
+    ['bytes32', 'address', 'uint16', 'uint8'],
+    [roundSeed, player, handCycle & 0xffff, slotIndex & 0xff]
+  );
+  return Number(BigInt(keccak256(packed)) % TOTAL_PIECES);
+}
+
+export function deriveDeterministicHand(
+  roundSeed: Hex,
+  player: Address,
+  handCycle: number
+): number[] {
+  return [
+    deriveDeterministicPiece(roundSeed, player, handCycle, 0),
+    deriveDeterministicPiece(roundSeed, player, handCycle, 1),
+    deriveDeterministicPiece(roundSeed, player, handCycle, 2),
+  ];
 }
 
 // In-memory fallback untuk ephemeral key (hilang otomatis saat tab ditutup)
@@ -286,6 +320,13 @@ function isDeterministicContractError(err: any): boolean {
 
 const SESSION_RECEIPT_TIMEOUT_MS = 12_000;
 const MAIN_RECEIPT_TIMEOUT_MS = 25_000;
+const FEE_CACHE_TTL_MS = 4_000;
+
+let cachedTightFees: {
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+  fetchedAt: number;
+} | null = null;
 
 /**
  * Monad mengenakan biaya gas berdasarkan gas_limit (bukan gas_used) dengan min base fee 100 gwei.
@@ -301,17 +342,23 @@ async function estimateTightGas(params: {
   account: Address;
   value?: bigint;
   extraCushion?: bigint;
+  retryOnSlotLag?: boolean;
 }): Promise<bigint> {
-  const { extraCushion = 0n, ...contractParams } = params;
+  const { extraCushion = 0n, retryOnSlotLag = false, ...contractParams } = params;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const est = await publicClient.estimateContractGas(contractParams as any);
       return est + (est * 8n) / 100n + extraCushion;
     } catch (err: any) {
-      if (isDeterministicContractError(err) || attempt === 1) {
+      const msg = String(err?.shortMessage || err?.message || err?.cause?.reason || '').toLowerCase();
+      const isTransientSlotLag =
+        retryOnSlotLag &&
+        attempt === 0 &&
+        (msg.includes('piece slot already used') || msg.includes('collision detected'));
+      if (!isTransientSlotLag && (isDeterministicContractError(err) || attempt === 1)) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await new Promise((resolve) => setTimeout(resolve, isTransientSlotLag ? 400 : 300));
     }
   }
   throw new Error('Gagal mengestimasi gas on-chain secara aman');
@@ -319,17 +366,24 @@ async function estimateTightGas(params: {
 
 /**
  * Menghitung EIP-1559 fee cap ketat khusus Monad (max base fee step = 1/28 = 3.57%/blok).
- * Menggunakan 1.15x gasPrice + 2 gwei alih-alih default viem 2.0x sehingga saldo Session Key
- * bisa menjalankan ~2x lebih banyak langkah sebelum membutuhkan top-up.
+ * Menggunakan 1.15x gasPrice + 2 gwei dengan cache 4 detik sehingga mengurangi 1 RPC round-trip
+ * per langkah tanpa risiko underpriced (1.15x mencakup >4 blok lonjakan maksimum berturut-turut).
  */
-async function estimateTightFees(): Promise<{
+async function estimateTightFees(forceRefresh = false): Promise<{
   maxFeePerGas?: bigint;
   maxPriorityFeePerGas?: bigint;
 }> {
+  if (!forceRefresh && cachedTightFees && Date.now() - cachedTightFees.fetchedAt < FEE_CACHE_TTL_MS) {
+    return {
+      maxFeePerGas: cachedTightFees.maxFeePerGas,
+      maxPriorityFeePerGas: cachedTightFees.maxPriorityFeePerGas,
+    };
+  }
   try {
     const gasPrice = await publicClient.getGasPrice();
     const maxPriorityFeePerGas = 2_000_000_000n; // 2 gwei
     const maxFeePerGas = (gasPrice * 115n) / 100n + maxPriorityFeePerGas;
+    cachedTightFees = { maxFeePerGas, maxPriorityFeePerGas, fetchedAt: Date.now() };
     return { maxFeePerGas, maxPriorityFeePerGas };
   } catch {
     return {};
@@ -350,7 +404,14 @@ export class SessionKeyManager {
   private mutationSeq = 0;
   private lastMainTxAt = 0;
   private lastSessionTxAt = 0;
+  private lastConfirmedBlock = 0;
   private nextSessionNonce: number | null = null;
+  private cachedSessionBalance: {
+    address: Address;
+    wei: bigint;
+    fetchedAt: number;
+    movesSinceFetch: number;
+  } | null = null;
 
   constructor() {
     try {
@@ -376,6 +437,42 @@ export class SessionKeyManager {
 
   public getMutationSeq(): number {
     return this.mutationSeq;
+  }
+
+  public getLastConfirmedBlock(): number {
+    return this.lastConfirmedBlock;
+  }
+
+  private async getFastSessionBalance(sessionAddr: Address, minSafeFloorWei: bigint): Promise<bigint> {
+    const cache = this.cachedSessionBalance;
+    if (
+      cache &&
+      cache.address.toLowerCase() === sessionAddr.toLowerCase() &&
+      Date.now() - cache.fetchedAt < 8_000 &&
+      cache.movesSinceFetch < 4 &&
+      cache.wei >= minSafeFloorWei
+    ) {
+      return cache.wei;
+    }
+    const wei = await publicClient.getBalance({ address: sessionAddr });
+    this.cachedSessionBalance = {
+      address: sessionAddr,
+      wei,
+      fetchedAt: Date.now(),
+      movesSinceFetch: 0,
+    };
+    return wei;
+  }
+
+  private deductCachedSessionBalance(sessionAddr: Address, spentWei: bigint): void {
+    if (
+      this.cachedSessionBalance &&
+      this.cachedSessionBalance.address.toLowerCase() === sessionAddr.toLowerCase()
+    ) {
+      this.cachedSessionBalance.wei =
+        this.cachedSessionBalance.wei > spentWei ? this.cachedSessionBalance.wei - spentWei : 0n;
+      this.cachedSessionBalance.movesSinceFetch += 1;
+    }
   }
 
   private async getMonotonicSessionNonce(sessionAddr: Address): Promise<number> {
@@ -505,7 +602,9 @@ export class SessionKeyManager {
     this.registeredRounds.clear();
     this.lastMainTxAt = 0;
     this.lastSessionTxAt = 0;
+    this.lastConfirmedBlock = 0;
     this.nextSessionNonce = null;
+    this.cachedSessionBalance = null;
     safeSessionRemove(USER_ADDRESS_STORAGE);
     safeSessionRemove(AUTH_METHOD_STORAGE);
     safeSessionRemove(SESSION_KEY_STORAGE);
@@ -636,7 +735,14 @@ export class SessionKeyManager {
     if (!this.sessionAccount) {
       this.loadOrCreateSessionKey();
     }
-    const wei = await publicClient.getBalance({ address: this.sessionAccount!.address });
+    const addr = this.sessionAccount!.address;
+    const wei = await publicClient.getBalance({ address: addr });
+    this.cachedSessionBalance = {
+      address: addr,
+      wei,
+      fetchedAt: Date.now(),
+      movesSinceFetch: 0,
+    };
     return { wei, mon: formatEther(wei) };
   }
 
@@ -667,6 +773,7 @@ export class SessionKeyManager {
       timeout: MAIN_RECEIPT_TIMEOUT_MS,
     });
     this.lastMainTxAt = Date.now();
+    this.cachedSessionBalance = null;
     if (receipt.status !== 'success') {
       throw new Error('Top-up gas session key gagal di on-chain');
     }
@@ -736,6 +843,7 @@ export class SessionKeyManager {
           timeout: SESSION_RECEIPT_TIMEOUT_MS,
         });
         this.lastSessionTxAt = Date.now();
+        this.cachedSessionBalance = null;
         if (receipt.status !== 'success') {
           this.nextSessionNonce = null;
           throw new Error('Penarikan sisa gas session key gagal');
@@ -743,6 +851,7 @@ export class SessionKeyManager {
         return hash;
       } catch (err) {
         this.nextSessionNonce = null;
+        this.cachedSessionBalance = null;
         throw err;
       }
     });
@@ -810,20 +919,31 @@ export class SessionKeyManager {
   public async getHandPieces(
     roundId: bigint,
     player: Address
-  ): Promise<{ pieces: number[]; used: boolean[] }> {
+  ): Promise<{ pieces: number[]; used: boolean[]; roundSeed: Hex | null }> {
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 8; attempt++) {
       try {
-        const res = (await publicClient.readContract({
-          address: CONTRACT_ADDRESSES.game as Address,
-          abi: MonadianGameArtifact.abi,
-          functionName: 'getHandPieces',
-          args: [roundId, player],
-        })) as readonly [readonly (number | bigint)[], readonly boolean[]];
+        const [res, effectiveSeedRaw] = await Promise.all([
+          publicClient.readContract({
+            address: CONTRACT_ADDRESSES.game as Address,
+            abi: MonadianGameArtifact.abi,
+            functionName: 'getHandPieces',
+            args: [roundId, player],
+          }) as Promise<readonly [readonly (number | bigint)[], readonly boolean[]]>,
+          publicClient
+            .readContract({
+              address: CONTRACT_ADDRESSES.game as Address,
+              abi: MonadianGameArtifact.abi,
+              functionName: 'getEffectiveSeed',
+              args: [roundId],
+            })
+            .catch(() => zeroHash) as Promise<Hex>,
+        ]);
 
         return {
           pieces: Array.from(res[0]).map((n) => Number(n)),
           used: Array.from(res[1]).map((b) => Boolean(b)),
+          roundSeed: effectiveSeedRaw && effectiveSeedRaw !== zeroHash ? effectiveSeedRaw : null,
         };
       } catch (err: any) {
         lastErr = err;
@@ -984,6 +1104,7 @@ export class SessionKeyManager {
       winnerTakesAll: Boolean(cfgRaw[4]),
       blockNumber: Number(latestBlock.number ?? 0n),
       blockTimestamp: Number(latestBlock.timestamp),
+      roundSeed: selfHand.roundSeed,
       players: playersRaw,
       selfState: selfStateRaw,
       selfHand,
@@ -1397,10 +1518,11 @@ export class SessionKeyManager {
         throw new Error('Session key tidak aktif');
       }
       const sessionAddr = this.sessionAccount.address;
+      const recentlyConfirmed = this.lastSessionTxAt > 0 && Date.now() - this.lastSessionTxAt < 3_000;
 
       // Cushion +25_000n menutup lonjakan SSTORE +22.8k bila TOXIC_HAND mendarat bersamaan saat makeMove
       const [balance, gas, fees, nonce] = await Promise.all([
-        publicClient.getBalance({ address: sessionAddr }),
+        this.getFastSessionBalance(sessionAddr, 50_000_000_000_000_000n),
         estimateTightGas({
           address: CONTRACT_ADDRESSES.game as Address,
           abi: MonadianGameArtifact.abi,
@@ -1408,6 +1530,7 @@ export class SessionKeyManager {
           args: [roundId, pieceSlot, x, y],
           account: sessionAddr,
           extraCushion: 25_000n,
+          retryOnSlotLag: recentlyConfirmed,
         }),
         estimateTightFees(),
         this.getMonotonicSessionNonce(sessionAddr),
@@ -1416,6 +1539,7 @@ export class SessionKeyManager {
       const maxFeeCap = fees.maxFeePerGas ?? 150_000_000_000n;
       const requiredWei = gas * maxFeeCap;
       if (balance < requiredWei) {
+        this.cachedSessionBalance = null;
         throw new Error('Saldo gas session key terlalu rendah — isi gas tipis (+0.25 MON) untuk 0-popup');
       }
       if (balance < requiredWei * 3n) {
@@ -1446,13 +1570,20 @@ export class SessionKeyManager {
           timeout: SESSION_RECEIPT_TIMEOUT_MS,
         });
         this.lastSessionTxAt = Date.now();
+        if (receipt.blockNumber) {
+          this.lastConfirmedBlock = Math.max(this.lastConfirmedBlock, Number(receipt.blockNumber));
+        }
+        this.deductCachedSessionBalance(sessionAddr, requiredWei);
         if (receipt.status !== 'success') {
           this.nextSessionNonce = null;
+          this.cachedSessionBalance = null;
           throw new Error('Langkah makeMove ditolak on-chain (kemungkinan tabrakan Glitch Stone)');
         }
         return hash;
       } catch (err) {
         this.nextSessionNonce = null;
+        this.cachedSessionBalance = null;
+        cachedTightFees = null;
         throw err;
       }
     });
@@ -1490,7 +1621,7 @@ export class SessionKeyManager {
       const sessionAddr = this.sessionAccount.address;
 
       const [balance, gas, fees, nonce] = await Promise.all([
-        publicClient.getBalance({ address: sessionAddr }),
+        this.getFastSessionBalance(sessionAddr, 50_000_000_000_000_000n),
         estimateTightGas({
           address: CONTRACT_ADDRESSES.game as Address,
           abi: MonadianGameArtifact.abi,
@@ -1505,6 +1636,7 @@ export class SessionKeyManager {
       const maxFeeCap = fees.maxFeePerGas ?? 150_000_000_000n;
       const requiredWei = gas * maxFeeCap;
       if (balance < requiredWei) {
+        this.cachedSessionBalance = null;
         throw new Error('Saldo gas session key terlalu rendah');
       }
       if (balance < requiredWei * 3n) {
@@ -1535,13 +1667,20 @@ export class SessionKeyManager {
           timeout: SESSION_RECEIPT_TIMEOUT_MS,
         });
         this.lastSessionTxAt = Date.now();
+        if (receipt.blockNumber) {
+          this.lastConfirmedBlock = Math.max(this.lastConfirmedBlock, Number(receipt.blockNumber));
+        }
+        this.deductCachedSessionBalance(sessionAddr, requiredWei);
         if (receipt.status !== 'success') {
           this.nextSessionNonce = null;
+          this.cachedSessionBalance = null;
           throw new Error('Tembakan fireWeapon ditolak on-chain');
         }
         return hash;
       } catch (err) {
         this.nextSessionNonce = null;
+        this.cachedSessionBalance = null;
+        cachedTightFees = null;
         throw err;
       }
     });
