@@ -3,6 +3,7 @@ import {
   PrivyProvider,
   usePrivy,
   useWallets,
+  useModalStatus,
   getEmbeddedConnectedWallet,
 } from '@privy-io/react-auth';
 import { isAddress, type Address } from 'viem';
@@ -34,7 +35,22 @@ const PrivyInnerController: React.FC<{
 }> = ({ onSync, actionsRef }) => {
   const { ready, authenticated, user, login, logout, exportWallet, createWallet } = usePrivy();
   const { wallets, ready: walletsReady } = useWallets();
+  const { isOpen: isPrivyModalOpen } = useModalStatus();
   const creatingWalletRef = useRef<boolean>(false);
+  const wasModalOpenRef = useRef<boolean>(false);
+
+  // Reset authenticating spinner if the user dismisses the Privy login modal without signing in
+  useEffect(() => {
+    if (wasModalOpenRef.current && !isPrivyModalOpen && !authenticated) {
+      onSync({
+        isReady: ready,
+        isAuthenticated: false,
+        email: null,
+        walletAddress: null,
+      });
+    }
+    wasModalOpenRef.current = isPrivyModalOpen;
+  }, [isPrivyModalOpen, authenticated, ready, onSync]);
 
   // Expose imperative actions cleanly to AuthBridgeProvider without remounting children
   useEffect(() => {

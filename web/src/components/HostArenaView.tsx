@@ -27,6 +27,7 @@ interface HostArenaViewProps {
   sessionBalanceMon?: string;
   isFundingSession?: boolean;
   onFundSessionKey?: () => void;
+  isStartingRound?: boolean;
   isCancelling?: boolean;
   onCancelRound?: () => void;
 }
@@ -41,6 +42,7 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
   sessionBalanceMon = '0',
   isFundingSession = false,
   onFundSessionKey,
+  isStartingRound = false,
   isCancelling = false,
   onCancelRound,
 }) => {
@@ -121,12 +123,10 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
       : 'Free'
     : `${parseFloat(config.entryFeeMon || '0').toFixed(2)} MON`;
   const schemeLabel =
-    config.prizeScheme === 'winnerTakesAll' || maxPlayers <= 2
-      ? 'WTA 95%'
-      : 'Podium';
+    config.prizeScheme === 'winnerTakesAll' ? 'WTA 95%' : 'Podium';
 
   const handleStart = () => {
-    if (isOnChainRound && !isRoundCreator) return;
+    if ((isOnChainRound && !isRoundCreator) || isStartingRound) return;
     sounds.playPickup();
     onStartGame();
   };
@@ -460,12 +460,16 @@ export const HostArenaView: React.FC<HostArenaViewProps> = ({
                     type="button"
                     data-host-start-btn
                     onClick={handleStart}
-                    disabled={isOnChainRound && joinedPlayers.length < 2}
+                    disabled={isStartingRound || (isOnChainRound && joinedPlayers.length < 2)}
                     className="shine-sweep w-full min-h-[52px] sm:min-h-[56px] py-3 flex-shrink-0 rounded-[20px] bg-gradient-to-r from-[#FF4D73] to-[#E11D48] text-white border-b-[4px] border-[#A81136] shadow-[0_12px_24px_rgba(225,29,72,0.26)] hover:brightness-105 active:translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer font-comfortaa font-bold text-sm sm:text-base tracking-wide px-4 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Flame className="w-4 h-4 fill-white text-white flex-shrink-0" />
                     <span className="truncate">
-                      {joinedPlayers.length > 1
+                      {isStartingRound
+                        ? language === 'id'
+                          ? 'Memulai Pertandingan...'
+                          : 'Starting Battle...'
+                        : joinedPlayers.length > 1
                         ? language === 'id'
                           ? `Mulai Pertandingan (${joinedPlayers.length} Pemain)`
                           : `Start Battle (${joinedPlayers.length} Players)`
