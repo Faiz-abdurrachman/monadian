@@ -46,6 +46,7 @@ contract MonadianGameTest is Test {
 
         vm.prank(player2);
         game.joinRound{value: 0.1 ether}(roundId); // Lobi penuh, otomatis mulai ronde
+        vm.roll(block.number + 2); // Lewati blok seed masa depan ([S-2])
     }
 
     function test_RoundLifecycle_CreateJoinStart() public {

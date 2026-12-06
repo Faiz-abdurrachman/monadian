@@ -4,23 +4,23 @@
 > *The world's first 100% on-chain 16-player Block Blast Battle Royale powered by Monad's 400ms parallel execution.*
 
 [![Monad Testnet](https://img.shields.io/badge/Monad-Testnet%20(10143)-836ef9?style=for-the-badge&logo=ethereum)](https://testnet.monad.xyz)
-[![Solidity Tests](https://img.shields.io/badge/Foundry-57%2F57%20Passed-emerald?style=for-the-badge&logo=solidity)](contracts/)
-[![Security Audit](https://img.shields.io/badge/Audit%20%26%20Live%20E2E-6%2F6%20PASS-0ea5e9?style=for-the-badge)](docs/comprehensive-audit-and-e2e-report.md)
+[![Solidity Tests](https://img.shields.io/badge/Foundry-59%2F59%20Passed-emerald?style=for-the-badge&logo=solidity)](contracts/)
+[![Security Audit](https://img.shields.io/badge/Audit%20%26%20Live%20E2E-PASS-0ea5e9?style=for-the-badge)](docs/comprehensive-audit-and-e2e-report.md)
 [![FPS](https://img.shields.io/badge/Performance-120%20FPS%20Canvas-cyan?style=for-the-badge)](web/)
 [![EIP-7702](https://img.shields.io/badge/Session%20Key-EIP--7702%20Ready-amber?style=for-the-badge)](web/src/engine/sessionKey.ts)
 
 ---
 
-## 🚀 Live Deployment & Monad Testnet Contracts (Hardened v2)
+## 🚀 Live Deployment & Monad Testnet Contracts (Hardened v3)
 
 | Component | Link / Address | Status |
 |---|---|:---:|
 | **🌐 Live Web App** | [https://monadian.vercel.app](https://monadian.vercel.app) | Live on Vercel ✅ |
-| **📜 MonadianGame v2 (Core)** | [`0xB03d1552aC660B0690AcA7Ee05f39E94D7bacC1f`](https://testnet.monadvision.com/address/0xB03d1552aC660B0690AcA7Ee05f39E94D7bacC1f) | **Verified (`exact_match`)** ✅ |
-| **⚔️ MonadianCombat v2** | [`0x67D35782de37130F20f626b63438277628Ce2fBd`](https://testnet.monadvision.com/address/0x67D35782de37130F20f626b63438277628Ce2fBd) | **Verified (`exact_match`)** ✅ |
-| **🏦 MonadianVault v2** | [`0x0711ff1B1Ef052a8DD984512563d6d3430d7FAe7`](https://testnet.monadvision.com/address/0x0711ff1B1Ef052a8DD984512563d6d3430d7FAe7) | **Verified (`exact_match`)** ✅ |
+| **📜 MonadianGame v3 (Core)** | [`0x1DD7555e799785ff3943B4E791e87cbCf4BA415b`](https://testnet.monadvision.com/address/0x1DD7555e799785ff3943B4E791e87cbCf4BA415b) | **Verified (`exact_match`)** ✅ |
+| **⚔️ MonadianCombat v3** | [`0x613Fe298cC049Ae9804f428DEa5F69EECB7eB250`](https://testnet.monadvision.com/address/0x613Fe298cC049Ae9804f428DEa5F69EECB7eB250) | **Verified (`exact_match`)** ✅ |
+| **🏦 MonadianVault v3** | [`0x1f6a61089672356738dc8f04769f736075df2273`](https://testnet.monadvision.com/address/0x1f6a61089672356738dc8f04769f736075df2273) | **Verified (`exact_match`)** ✅ |
 | **⛓️ Network** | Monad Testnet (`10143`) | RPC: `https://rpc.ankr.com/monad_testnet` |
-| **🛡️ Audit & Live E2E Report** | [`docs/comprehensive-audit-and-e2e-report.md`](docs/comprehensive-audit-and-e2e-report.md) • [`docs/x-ray/x-ray.md`](docs/x-ray/x-ray.md) | **7 Skills + 6/6 Live E2E PASS** ✅ |
+| **🛡️ Audit & Live E2E Report** | [`docs/comprehensive-audit-and-e2e-report.md`](docs/comprehensive-audit-and-e2e-report.md) • [`docs/x-ray/x-ray.md`](docs/x-ray/x-ray.md) | **7 Skills + Full E2E PASS** ✅ |
 
 ---
 
@@ -30,7 +30,7 @@
 ```bash
 cd contracts
 forge test -vvv
-# Output: 57 tests passed, 0 failed (100% function coverage, 97.1% line coverage)
+# Output: 59 tests passed, 0 failed (unit + security + fuzz + stateful invariants)
 ```
 
 ### 2. Run Web Frontend

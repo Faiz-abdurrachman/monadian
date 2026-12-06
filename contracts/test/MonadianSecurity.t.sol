@@ -43,6 +43,29 @@ contract ReentrantClaimer {
     }
 }
 
+/// @notice Kontrak penyerang yang mencoba membaca seed/tangan di transaksi yang sama saat memicu _startRound ([S-2])
+contract SeedGrinderAttacker {
+    function joinAndInspectSameTx(MonadianGame game, uint256 roundId)
+        external
+        payable
+        returns (bytes32 storedSeed, bytes32 effectiveSeed, bool handReverted, bool moveReverted)
+    {
+        game.joinRound{value: msg.value}(roundId);
+        storedSeed = game.roundSeeds(roundId);
+        effectiveSeed = game.getEffectiveSeed(roundId);
+        try game.getHandPieces(roundId, address(this)) {
+            handReverted = false;
+        } catch {
+            handReverted = true;
+        }
+        try game.makeMove(roundId, 0, 0, 0) {
+            moveReverted = false;
+        } catch {
+            moveReverted = true;
+        }
+    }
+}
+
 /// @notice Harness khusus test untuk mengatur state board & comboStreak tinggi
 contract MonadianGameHarness is MonadianGame {
     constructor(address _combat, address _vault) MonadianGame(_combat, _vault) {}
@@ -253,6 +276,7 @@ contract MonadianSecurityTest is Test {
         hGame.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         hGame.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Pasang papan dengan hampir penuh 1 baris & 1 kolom tepat menyisakan piece slot 0 di (0, 0)
         // dan comboStreak = 25, handCycle = 300 (> 255)
@@ -271,6 +295,7 @@ contract MonadianSecurityTest is Test {
         hGame.joinRound{value: 0.1 ether}(roundId2);
         vm.prank(player2);
         hGame.joinRound{value: 0.1 ether}(roundId2);
+        vm.roll(block.number + 2);
 
         // Ambil mask piece[0] pada handCycle = 300 dengan mengubah handCycle terlebih dahulu
         hGame.setBoardAndComboForTest(roundId2, player1, 0, 25, 300);
@@ -332,6 +357,7 @@ contract MonadianSecurityTest is Test {
         game.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         game.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         vm.prank(player1);
         vm.expectRevert("Weapons disabled in Zen mode");
@@ -362,6 +388,7 @@ contract MonadianSecurityTest is Test {
 
         vm.prank(player2);
         game.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Session key mengeksekusi makeMove atas nama player1!
         vm.prank(sessionKey1);
@@ -467,6 +494,7 @@ contract MonadianSecurityTest is Test {
         game.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         game.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Player 1 mencetak skor, Player 2 diam (skor 0)
         vm.prank(player1);
@@ -582,6 +610,7 @@ contract MonadianSecurityTest is Test {
         hGame.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         hGame.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Bangun mana >= 240 untuk player1 dengan line clears di combo tinggi
         uint256 snap = vm.snapshotState();
@@ -623,6 +652,7 @@ contract MonadianSecurityTest is Test {
         game.joinRound{value: 0.1 ether}(roundId);
         vm.prank(player2);
         game.joinRound{value: 0.1 ether}(roundId);
+        vm.roll(block.number + 2);
 
         // Player 1 melangkah pada t+1 (score = 5), Player 2 melangkah lebih baru pada t+5 (score = 5)
         vm.warp(block.timestamp + 1);
@@ -662,5 +692,108 @@ contract MonadianSecurityTest is Test {
         vm.prank(sponsor);
         vm.expectRevert("Round not open for bounty");
         vault.depositSponsorBounty{value: 0.5 ether}(r2);
+    }
+
+    /// @notice [S-1] Stale Matchmaking Lobby Sniping dicegah: joinRound ditolak setelah MATCHMAKING_TIMEOUT & non-peserta dilarang startRound
+    function test_S_1_RevertLateJoinAfterMatchmakingTimeout_And_NonParticipantStart() public {
+        // Skenario A: Lobi 1v1 terbengkalai dengan bounty sponsor -> attacker mencoba snipe setelah 10 menit -> MUST REVERT
+        vm.prank(host);
+        uint256 r1 = game.createRound(_defaultConfig(2, true, true));
+        vm.prank(sponsor);
+        vault.depositSponsorBounty{value: 2 ether}(r1);
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(r1);
+
+        vm.warp(block.timestamp + game.MATCHMAKING_TIMEOUT());
+
+        vm.prank(attacker);
+        vm.expectRevert("Matchmaking timed out");
+        game.joinRound{value: 0.1 ether}(r1);
+
+        // Host/sponsor masih bisa membatalkan & mengembalikan 100% dana tanpa ter-snipe
+        vm.prank(sponsor);
+        game.cancelRound(r1);
+        assertEq(uint8(game.roundStatuses(r1)), uint8(RoundStatus.CANCELLED));
+
+        // Skenario B: Lobi 4-pemain dengan 2 peserta terdaftar -> setelah timeout, non-peserta TIDAK boleh startRound!
+        vm.prank(host);
+        uint256 r2 = game.createRound(_defaultConfig(4, true, false));
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(r2);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(r2);
+
+        vm.warp(block.timestamp + game.MATCHMAKING_TIMEOUT());
+
+        vm.prank(attacker);
+        vm.expectRevert("Not a participant");
+        game.startRound(r2);
+
+        // Peserta terdaftar (player2) tetap berhak memulai ronde setelah timeout
+        vm.prank(player2);
+        game.startRound(r2);
+        assertEq(uint8(game.roundStatuses(r2)), uint8(RoundStatus.ACTIVE));
+    }
+
+    /// @notice [S-2] Deferred Future-Block Seed: same-tx smart contract seed grinding diblokir & seed tersegel deterministik di blok N+2
+    function test_S_2_RevertSameBlockSmartContractSeedGrinding_And_SealAfterFutureBlock() public {
+        SeedGrinderAttacker grinder = new SeedGrinderAttacker();
+        vm.deal(address(grinder), 1 ether);
+
+        vm.prank(host);
+        uint256 roundId = game.createRound(_defaultConfig(2, true, true));
+
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(roundId);
+
+        uint256 startBlock = block.number;
+        // Kontrak penyerang masuk sebagai slot terakhir (memicu _startRound) & mencoba mengintip seed di transaksi yang sama
+        (bytes32 storedSeed, bytes32 effectiveSeed, bool handReverted, bool moveReverted) =
+            grinder.joinAndInspectSameTx{value: 0.1 ether}(game, roundId);
+
+        assertEq(game.roundSeedBlocks(roundId), startBlock + 1);
+        assertEq(storedSeed, bytes32(0), "Stored seed must stay 0 in start block");
+        assertEq(effectiveSeed, bytes32(0), "Effective seed must stay 0 in start block");
+        assertTrue(handReverted, "getHandPieces must revert in start block");
+        assertTrue(moveReverted, "makeMove must revert in start block");
+
+        // Di blok startBlock + 1 (blok seed itu sendiri) -> blockhash(startBlock + 1) masih 0, tetap diblokir!
+        vm.roll(startBlock + 1);
+        assertEq(game.getEffectiveSeed(roundId), bytes32(0), "Seed must stay 0 during seedBlock");
+        vm.expectRevert("Seed not ready");
+        game.getHandPieces(roundId, player1);
+        vm.prank(player1);
+        vm.expectRevert("Seed not ready");
+        game.makeMove(roundId, 0, 0, 0);
+
+        // Di blok startBlock + 2 (blok masa depan telah tersegel konsensus) -> seed siap & konsisten sebelum/sesudah segel!
+        vm.roll(startBlock + 2);
+        bytes32 previewSeed = game.getEffectiveSeed(roundId);
+        assertTrue(previewSeed != bytes32(0), "Effective seed must be ready at startBlock + 2");
+        (uint8[3] memory handBeforeSeal, ) = game.getHandPieces(roundId, player1);
+
+        // Langkah pertama menyegel roundSeeds[roundId] secara permanen dengan nilai yang 100% identik
+        vm.prank(player1);
+        game.makeMove(roundId, 0, 0, 0);
+        assertEq(game.roundSeeds(roundId), previewSeed, "Sealed seed must match preview seed 1:1");
+        (uint8[3] memory handAfterSeal, bool[3] memory usedAfterSeal) = game.getHandPieces(roundId, player1);
+        assertEq(handAfterSeal[0], handBeforeSeal[0]);
+        assertEq(handAfterSeal[1], handBeforeSeal[1]);
+        assertEq(handAfterSeal[2], handBeforeSeal[2]);
+        assertTrue(usedAfterSeal[0]);
+
+        // Fallback >256 blok tidak pernah deadlock: ronde baru yang tidak langsung bergerak selama 300 blok tetap menghasilkan seed valid
+        vm.prank(host);
+        uint256 rFallback = game.createRound(_defaultConfig(2, true, true));
+        vm.prank(player1);
+        game.joinRound{value: 0.1 ether}(rFallback);
+        vm.prank(player2);
+        game.joinRound{value: 0.1 ether}(rFallback);
+
+        vm.roll(block.number + 300);
+        assertTrue(game.getEffectiveSeed(rFallback) != bytes32(0), "Fallback seed must remain non-zero past 256 blocks");
+        vm.prank(player1);
+        game.makeMove(rFallback, 0, 0, 0);
+        assertTrue(game.roundSeeds(rFallback) != bytes32(0));
     }
 }
