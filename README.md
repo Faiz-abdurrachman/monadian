@@ -88,7 +88,7 @@ contracts/
 │   ├── MonadianVault.sol     # Non-custodial escrow pool & prize split
 │   └── MonadianGame.sol      # Main orchestrator, lifecycle & elimination
 └── test/
-    ├── *.t.sol                # 57 Unit, Security Regression & Fuzz Tests (100% Passed)
+    ├── *.t.sol                # 59 Unit, Security Regression & Fuzz Tests (100% Passed)
     └── MonadianMedusa.sol     # Medusa Stateful Invariant Suite (4/4 Properties, 119k+ Calls)
 ```
 
